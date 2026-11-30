@@ -148,29 +148,54 @@ hold at issue.
 Over-credit protection is **transactional, not an application pre-check**.
 
 `_get_source_invoice_locked()` reads the source invoice with
-`SELECT … FOR UPDATE` before computing what remains. Two simultaneous
-credit notes against the same invoice serialize there, so the second one
-observes the first one's committed effect rather than both reading the
-same stale remaining balance and both passing.
+`SELECT … FOR UPDATE`. Both `create_adjustment_note` and
+`issue_adjustment_note` call it first and hold the lock until commit, so any two
+requests that could add to the same invoice's credited total serialize there:
+the second one observes the first one's committed effect rather than both
+reading the same stale remaining balance and both passing.
 
-A real row lock on PostgreSQL; a no-op on SQLite, which serializes
-writers at the file level anyway. Same pattern the existing invoice
-numbering uses.
+The ceiling is checked under that lock **twice**: when a note is created, and
+again when it is issued. The second check matters because draft notes are
+economically inert and don't count toward the ceiling — two drafts of 600 on a
+1,000 invoice can both exist, and the issue-time re-check is what stops the
+second from being issued once the first has been.
 
-It is not the only layer: the note number is allocated under the
-organization-row lock, and issuing a note re-reads the invoice and re-checks
-the ceiling. A request that gets past the first check is therefore made to
-wait and is rejected at issue time. The concurrency test (below) proves the
-outcome — it fails if *all* serialization is removed — but it cannot tell
-these layers apart (it still passes with only the invoice lock removed).
+A real row lock on PostgreSQL; a no-op on SQLite, which serializes writers at
+the file level anyway. Same pattern the existing invoice numbering uses.
 
-**Verification honesty:** `tests/test_adjustment_notes_concurrency.py`
-drives two real threads through a genuine race and asserts that exactly
-one succeeds. It **skips unless `TEST_POSTGRES_URL` is set**, because on
-SQLite it would pass for the wrong reason and prove nothing about
-production. It has **not yet been executed against PostgreSQL** — Docker
-would not start in this environment. The deterministic half of the
-guarantee (re-check at issue time) is covered by a test that always runs.
+The note number is allocated under the **organization-row lock**. That keeps
+numbers unique and gap-free; it is not part of the over-credit guarantee,
+although it happens to serialize the create-and-issue-immediately path as well.
+
+**What was measured** (2026-11-30, PostgreSQL 16.16, scratch copies with one or
+more layers removed, 8 runs per cell):
+
+| Layer removed (scratch copy, PostgreSQL 16, 8 runs per cell) | create + issue immediately | issue two stored drafts |
+| --- | --- | --- |
+| nothing (the real code) | safe | safe |
+| **invoice-row lock** | safe | **over-credited 8/8** |
+| organization-row lock | safe | safe |
+| **issue-time ceiling re-check** | safe | **over-credited 8/8** |
+| invoice + organization locks | over-credited 8/8 | over-credited 8/8 |
+| invoice lock + re-check | over-credited 8/8 | over-credited 8/8 |
+| organization lock + re-check | safe | over-credited 8/8 |
+
+The invoice-row lock and the issue-time re-check are both load-bearing; the
+organization-row lock is not (for this purpose).
+
+**Verification honesty:** `tests/test_adjustment_notes_concurrency.py` drives two
+real threads through the **create-and-issue-immediately** path and asserts that
+exactly one succeeds. It skips unless `TEST_POSTGRES_URL` is set, because on
+SQLite it would pass for the wrong reason; CI runs it against a PostgreSQL service
+container and fails the job if it is skipped. It passes against PostgreSQL 16, and
+fails when the invoice and organization locks are both removed. Because the
+organization lock also serializes that path, **it cannot detect the invoice lock
+or the re-check being removed on their own**, and it does not cover issuing stored
+drafts, the path used by `POST /adjustment-notes/{id}/issue`, where the invoice
+lock is the only serializer. That path has no test in the repository.
+The deterministic half of the guarantee (the ceiling is re-checked at issue time)
+is covered by a test that always runs:
+`tests/test_adjustment_notes.py::test_the_ceiling_is_rechecked_at_issue_time`.
 
 ---
 

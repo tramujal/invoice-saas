@@ -107,14 +107,17 @@ are diagrammed in [`docs/architecture.md`](docs/architecture.md).
    ([`app/services/background_jobs.py`](app/services/background_jobs.py)).
    Every domain event goes through one entry point, `emit_event()`, that fans out
    to webhooks, notifications, e-mail and the audit log.
-4. **Row-locked concurrency for credit notes.** The source invoice is read with
-   `SELECT … FOR UPDATE` before the credit ceiling is computed, and the ceiling is
-   re-checked at issue time under the organization-row lock that numbers notes, so
-   two concurrent credit notes cannot both consume the same remaining balance
-   ([`_get_source_invoice_locked`](app/services/adjustment_notes.py)). The race
-   test needs PostgreSQL (SQLite skips it; a dedicated CI job runs it) and proves
-   the end result, not which of those layers did the work
-   ([`tests/test_adjustment_notes_concurrency.py`](tests/test_adjustment_notes_concurrency.py)).
+4. **Row-locked concurrency for credit notes.** Creating and issuing a note both
+   start by reading the source invoice with `SELECT … FOR UPDATE`
+   ([`_get_source_invoice_locked`](app/services/adjustment_notes.py)), and the
+   credit ceiling is checked under that lock, again at issue time (drafts don't
+   count, so the re-check is what stops two stored drafts both being issued). The
+   organization-row lock that numbers notes is not part of that guarantee. The race
+   test needs PostgreSQL (SQLite skips it; a dedicated CI job runs it) and covers
+   the create-and-issue path only
+   ([`tests/test_adjustment_notes_concurrency.py`](tests/test_adjustment_notes_concurrency.py));
+   see the [interview guide](docs/interview_guide.md#5-credit-note-concurrency) for
+   what each layer does and does not protect.
 5. **Per-line tax, rounded per tax group.** Totals come from one function,
    [`compute_invoice_totals`](app/services/invoices.py), shared by invoices,
    quotes and notes; money is `Decimal` throughout, and issued documents keep

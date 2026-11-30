@@ -203,18 +203,22 @@ submit a 600 credit note at the same moment. Both read "1,000 remaining" *before
 either writes*, both pass the check, and now 1,200 is credited against a 1,000
 invoice.
 
-**How it works.** `create_adjustment_note` first reads the **source invoice with
-`SELECT … FOR UPDATE`** (`_get_source_invoice_locked`). The second request blocks
-on that row until the first commits, then computes "remaining creditable" from
-the first note's committed effect and is rejected. The document-level ceiling
-(`_assert_within_credit_ceiling`) and a per-line ceiling
-(`_assert_within_line_ceilings`, so one line can't be credited twice) both run
-*inside* that lock. Note numbers are allocated under a lock on the organization
-row so they're gap-free and unique — and that second lock matters for the
-guarantee too: a note is issued after numbering, and `issue_adjustment_note`
-**re-reads the invoice and re-checks the ceiling**, so a request that raced past
-the first check is forced to wait on the organization-row lock and is then
-rejected at issue time. Two independent layers, not one.
+**How it works.** Three layers exist, and which one protects you depends on the
+path:
+
+1. **The invoice-row lock** (`_get_source_invoice_locked`, `SELECT … FOR UPDATE`)
+   is taken first by *both* `create_adjustment_note` and `issue_adjustment_note`
+   and held until commit. Everything that can add to an invoice's credited total
+   queues behind it, then reads the previous request's committed effect.
+2. **The ceiling check, under that lock — at create time and again at issue time**
+   (`_assert_within_credit_ceiling` for the document, `_assert_within_line_ceilings`
+   so one line can't be credited twice). The issue-time re-check is not a
+   formality: **draft notes don't count** toward the ceiling, so two drafts of 600
+   on a 1,000 invoice can legitimately coexist; the re-check is what stops the
+   second one from being issued.
+3. **The organization-row lock** (`_allocate_note_number`) makes note numbers
+   unique and gap-free. It is *not* part of the over-credit guarantee, although it
+   happens to serialise the create-and-issue-immediately path too.
 
 **Read.**
 - `app/services/adjustment_notes.py` — `create_adjustment_note`,
@@ -225,16 +229,37 @@ rejected at issue time. Two independent layers, not one.
 **Trade-off / honest limit.** The locks are real only on PostgreSQL; on SQLite
 `FOR UPDATE` is a no-op (SQLite serialises writers itself). The race test
 therefore needs `TEST_POSTGRES_URL`: SQLite skips it, and a dedicated CI job runs
-it against PostgreSQL 16 and fails if it is skipped. **What the test does and
-doesn't prove** (checked by mutation on 2026-11-30, in a scratch copy): removing
-*only* the invoice-row lock does **not** make it fail (12/12 passes), because the
-organization-row lock plus the issue-time re-check still serialise the two
-requests; removing *only* the issue-time re-check doesn't either (10/10); removing
-**both** locks makes it fail every time (0/10). So it proves "no over-credit
-under concurrency", not "the invoice-row lock is the thing that prevents it" — the
-invoice lock is real defence in depth (and what protects a *draft* from being
-created over the ceiling), but I can't claim the test isolates it. A sharper test
-would hold one transaction open between the check and the write.
+it against PostgreSQL 16 and fails if it is skipped.
+
+**Which layer protects which path** (measured on 2026-11-30 against PostgreSQL
+16.16 in scratch copies of the code, 8 runs per cell; every cell was 8/8 or 0/8):
+
+| Layer removed (scratch copy, PostgreSQL 16, 8 runs per cell) | create + issue immediately | issue two stored drafts |
+| --- | --- | --- |
+| nothing (the real code) | safe | safe |
+| **invoice-row lock** | safe | **over-credited 8/8** |
+| organization-row lock | safe | safe |
+| **issue-time ceiling re-check** | safe | **over-credited 8/8** |
+| invoice + organization locks | over-credited 8/8 | over-credited 8/8 |
+| invoice lock + re-check | over-credited 8/8 | over-credited 8/8 |
+| organization lock + re-check | safe | over-credited 8/8 |
+
+Reading it: the **invoice-row lock and the issue-time re-check are both needed**
+and neither is redundant — the invoice lock is the *only* serialiser on the path
+the real `POST /adjustment-notes/{id}/issue` endpoint uses (issuing a stored
+draft), and the re-check is the only thing that counts the other note once it has
+committed. The organization-row lock is redundant *for over-credit* (it is there
+for numbering); it merely masks a missing invoice lock on the create-and-issue
+path.
+
+**What the repo's race test does and doesn't prove.**
+`tests/test_adjustment_notes_concurrency.py` exercises only the first scenario
+(create + issue immediately). So it fails only when the invoice lock *and* another
+layer are gone, and it would **not** notice the invoice lock, or the re-check,
+being removed on their own. The stored-draft path — where the invoice lock is the
+sole protection — has no test in the repository. A test for it (two drafts, two
+threads, both call `issue_adjustment_note`) would close that gap; I wrote one as a
+scratch experiment and have not added it.
 
 **Likely questions.**
 1. *Why lock the invoice, not use a unique constraint or serializable isolation?*
@@ -245,10 +270,11 @@ would hold one transaction open between the check and the write.
    number). Any code path taking them in the opposite order could; I only
    know of this one order, but I haven't proven the absence of other orders.
 3. *How do you know it works?* — A real two-thread race test against PostgreSQL
-   passes, and it runs in CI. I also mutation-tested it: it fails when all
-   serialisation is removed, but not when only one of the two layers is, so I
-   describe it as proving the outcome rather than each mechanism. (CI jobs have
-   been exercised locally, not yet on GitHub Actions.)
+   passes and runs in CI, and I measured what each lock layer actually protects by
+   removing them one at a time in scratch copies (table above). The honest summary:
+   the guarantee holds, the repo's test covers one of the two paths that matter, and
+   I know which layer is load-bearing for the other. (The CI jobs have been
+   exercised locally, not yet on GitHub Actions.)
 
 ---
 
@@ -398,6 +424,10 @@ hidden; they're what I would raise myself.
   the job fails if the test is skipped). It passed locally against PostgreSQL
   16.16. SQLite still skips it by design, because `FOR UPDATE` is a no-op there.
 - **CI doesn't run the WhatsApp bridge tests or any dependency/security audit.**
+- **The concurrency test covers one of the two paths that matter.** It exercises
+  create-and-issue-immediately only; issuing a *stored draft* (what the issue
+  endpoint does), where the invoice-row lock is the sole serialiser, has no test in
+  the repository. Measured by mutation on 2026-11-30 (see §5).
 - **No hard timeouts on jobs.** A hung handler holds a job until its lease expires.
 
 **Data and migrations**
