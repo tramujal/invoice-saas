@@ -5,6 +5,7 @@ from decimal import Decimal
 from sqlalchemy import (
     CHAR,
     Boolean,
+    CheckConstraint,
     Date,
     DateTime,
     ForeignKey,
@@ -15,6 +16,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -26,6 +28,9 @@ from app.membership_role import MembershipRole
 from app.membership_status import MembershipStatus
 from app.organization_status import OrganizationStatus
 from app.adjustment_note_status import AdjustmentNoteStatus
+from app.payment_method import PaymentMethod
+from app.payment_record_status import PaymentRecordStatus
+from app.payment_source import PaymentSource
 from app.payment_status import PaymentStatus
 from app.product_type import ProductType
 from app.quote_status import QuoteStatus
@@ -2579,6 +2584,118 @@ class AdjustmentNoteLineItem(Base):
     )
 
     note: Mapped["AdjustmentNote"] = relationship(back_populates="line_items")
+
+
+class Payment(Base):
+    """One recorded payment against ONE invoice -- the payments ledger
+    (Phase 34).
+
+    A first-class row, not a flag: an invoice has many payments, so partial
+    payments, payment dates and a true balance due are all expressible.
+    Invoice.total is never touched; the money views (adjusted_total,
+    amount_paid, balance_due) are computed in exactly one place, by
+    app.services.payments, from this table plus the issued adjustment notes
+    of Phase 29.
+
+    This is a BOOKKEEPING ledger: the business records money it says it
+    received. It is not a payment processor, moves no money and reconciles
+    against no bank.
+
+    Immutable once recorded (amount, date, method, reference never change).
+    A correction is a void plus a new payment. A void payment is retained
+    for audit and is economically inert.
+
+    organization_id and currency_code are DERIVED from the invoice
+    server-side and never accepted from a client, so a cross-tenant or
+    wrong-currency payment is structurally impossible rather than merely
+    validated against.
+
+    paid_on is NULL only for a `legacy_migration` payment backfilled from an
+    invoice that was marked paid before any payment date was ever stored
+    (see app.schema_migrations._add_payments): the date is genuinely
+    unknown, and inventing one would put it into dated "collected" figures
+    and rewrite history. Every other payment has a real date.
+    """
+
+    __tablename__ = "payments"
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="ck_payments_amount_positive"),
+        Index("ix_payments_invoice_id", "invoice_id"),
+        Index("ix_payments_org_paid_on", "organization_id", "paid_on"),
+        # At most one backfilled payment per invoice, which is what makes
+        # the legacy backfill idempotent even if two processes start at once.
+        Index(
+            "uq_payments_legacy_per_invoice",
+            "invoice_id",
+            unique=True,
+            sqlite_where=text("source = 'legacy_migration'"),
+            postgresql_where=text("source = 'legacy_migration'"),
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(
+        CHAR(36), primary_key=True, default=lambda: str(uuid.uuid4())
+    )
+    organization_id: Mapped[str] = mapped_column(
+        CHAR(36), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    # No CASCADE / SET NULL: a payment is financial history about a specific
+    # invoice and has no coherent meaning without it. Invoices are never
+    # hard-deleted in this app.
+    invoice_id: Mapped[str] = mapped_column(
+        CHAR(36), ForeignKey("invoices.id"), nullable=False
+    )
+    created_by_user_id: Mapped[str | None] = mapped_column(
+        CHAR(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    voided_by_user_id: Mapped[str | None] = mapped_column(
+        CHAR(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+
+    amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    # Always the invoice's own currency (no FX anywhere in this app).
+    currency_code: Mapped[str] = mapped_column(String(8), nullable=False)
+    paid_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    method: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        default=PaymentMethod.other.value,
+        server_default=PaymentMethod.other.value,
+    )
+    # Free text a user typed ("transfer 4471", "cheque 0012"). Shown in the
+    # UI, deliberately NOT included in event payloads, matching the same
+    # restraint Phase 29 applies to a note's `reason`.
+    reference: Mapped[str] = mapped_column(
+        String(255), nullable=False, default="", server_default=""
+    )
+    notes: Mapped[str] = mapped_column(
+        String(1000), nullable=False, default="", server_default=""
+    )
+    status: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        default=PaymentRecordStatus.recorded.value,
+        server_default=PaymentRecordStatus.recorded.value,
+    )
+    source: Mapped[str] = mapped_column(
+        String(24),
+        nullable=False,
+        default=PaymentSource.manual.value,
+        server_default=PaymentSource.manual.value,
+    )
+    voided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    void_reason: Mapped[str] = mapped_column(
+        String(1000), nullable=False, default="", server_default=""
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+    organization: Mapped["Organization"] = relationship()
+    invoice: Mapped["Invoice"] = relationship()
 
 
 def init_db() -> None:

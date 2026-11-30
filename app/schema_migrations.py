@@ -9,11 +9,14 @@ Postgres. Safe to call on every startup.
 """
 
 import json
+import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import inspect, text
 from sqlalchemy.engine import Engine
+
+logger = logging.getLogger(__name__)
 
 
 def run_startup_migrations(engine: Engine) -> None:
@@ -82,6 +85,7 @@ def run_startup_migrations(engine: Engine) -> None:
     _add_google_oauth_handoffs_table(engine)
     _add_line_item_tax_rates(engine)
     _add_adjustment_notes(engine)
+    _add_payments(engine)
 
 
 def _add_invoice_numbering(engine: Engine) -> None:
@@ -2627,3 +2631,153 @@ def _add_adjustment_notes(engine: Engine) -> None:
                     "ON adjustment_note_line_items (source_invoice_line_item_id)"
                 )
             )
+
+
+def _add_payments(engine: Engine) -> None:
+    """Phase 34 -- the payments ledger. Purely ADDITIVE: one new table and
+    its indexes. No existing column is altered and no invoice or note total
+    can move as a result of running this.
+
+    Idempotent in the same way as every other migration here (guarded on
+    table existence, CREATE ... IF NOT EXISTS), so it is safe on a brand-new
+    database where Base.metadata.create_all() already produced the table,
+    on an existing pre-ledger database, and on repeated startups.
+
+    Then BACKFILLS the ledger from history (see _backfill_legacy_payments).
+    """
+    inspector = inspect(engine)
+    tables = set(inspector.get_table_names())
+
+    if "payments" not in tables:
+        # References are omitted on SQLite for the same reason every other
+        # table-creating migration here omits them: SQLite cannot add a
+        # foreign key to an existing table afterward, and the ORM model is
+        # the authoritative declaration on a fresh create_all().
+        is_sqlite = engine.dialect.name == "sqlite"
+
+        def ref(clause: str) -> str:
+            return "" if is_sqlite else clause
+
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "CREATE TABLE IF NOT EXISTS payments ("
+                    "id CHAR(36) PRIMARY KEY, "
+                    f"organization_id CHAR(36) NOT NULL{ref(' REFERENCES organizations(id) ON DELETE CASCADE')}, "
+                    f"invoice_id CHAR(36) NOT NULL{ref(' REFERENCES invoices(id)')}, "
+                    f"created_by_user_id CHAR(36) NULL{ref(' REFERENCES users(id) ON DELETE SET NULL')}, "
+                    f"voided_by_user_id CHAR(36) NULL{ref(' REFERENCES users(id) ON DELETE SET NULL')}, "
+                    "amount NUMERIC(14, 2) NOT NULL, "
+                    "currency_code VARCHAR(8) NOT NULL, "
+                    "paid_on DATE NULL, "
+                    "method VARCHAR(16) NOT NULL DEFAULT 'other', "
+                    "reference VARCHAR(255) NOT NULL DEFAULT '', "
+                    "notes VARCHAR(1000) NOT NULL DEFAULT '', "
+                    "status VARCHAR(16) NOT NULL DEFAULT 'recorded', "
+                    "source VARCHAR(24) NOT NULL DEFAULT 'manual', "
+                    "voided_at TIMESTAMP NULL, "
+                    "void_reason VARCHAR(1000) NOT NULL DEFAULT '', "
+                    "created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, "
+                    "updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, "
+                    "CONSTRAINT ck_payments_amount_positive CHECK (amount > 0)"
+                    ")"
+                )
+            )
+
+    # Indexes are created outside the table-exists guard so a table that
+    # create_all() made without one of them is still brought up to date;
+    # IF NOT EXISTS makes each a no-op otherwise.
+    with engine.begin() as conn:
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_payments_invoice_id ON payments (invoice_id)"))
+        conn.execute(
+            text("CREATE INDEX IF NOT EXISTS ix_payments_org_paid_on ON payments (organization_id, paid_on)")
+        )
+        # Partial unique index: at most one backfilled payment per invoice.
+        # Valid, with the same syntax, on both SQLite and PostgreSQL.
+        conn.execute(
+            text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_payments_legacy_per_invoice "
+                "ON payments (invoice_id) WHERE source = 'legacy_migration'"
+            )
+        )
+
+    _backfill_legacy_payments(engine)
+
+
+def _backfill_legacy_payments(engine: Engine) -> int:
+    """Gives every invoice that is ALREADY marked paid, and has no payment
+    at all, exactly one ledger payment, so the ledger agrees with history
+    and no analytics figure changes.
+
+    For each such invoice: source='legacy_migration', amount = the invoice's
+    total at this moment (what the business was paid, as far as anything
+    recorded), currency = the invoice's, method='other', and
+    paid_on = the DATE of invoice.paid_at (UTC date -- the same date every
+    existing analytics query already derives from paid_at, so dated figures
+    are unchanged).
+
+    THE RISK, stated plainly: an invoice marked paid before Phase 24 added
+    paid_at has no payment date stored anywhere. paid_on is left NULL for
+    those rather than invented. Such a payment still counts toward
+    amount_paid and the balance (so the invoice is correctly settled), but is
+    excluded from dated "collected" figures and payment-delay statistics --
+    which is precisely how those invoices were already treated.
+
+    Idempotent and race-safe: only invoices with NO payment row are touched,
+    each insert is a single INSERT ... WHERE NOT EXISTS behind a savepoint,
+    and the partial unique index uq_payments_legacy_per_invoice makes a
+    duplicate from a concurrent process impossible (the loser's insert is
+    simply skipped). Returns how many payments were created.
+    """
+    inspector = inspect(engine)
+    tables = set(inspector.get_table_names())
+    if "payments" not in tables or "invoices" not in tables:
+        return 0
+
+    created = 0
+    with engine.begin() as conn:
+        rows = conn.execute(
+            text(
+                "SELECT i.id, i.organization_id, i.total, i.currency_code, i.paid_at "
+                "FROM invoices i "
+                "WHERE i.payment_status = 'paid' "
+                "AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.invoice_id = i.id)"
+            )
+        ).all()
+
+        for invoice_id, organization_id, total, currency_code, paid_at in rows:
+            paid_on = None
+            if paid_at is not None:
+                if isinstance(paid_at, str):
+                    paid_at = datetime.fromisoformat(paid_at)
+                if paid_at.tzinfo is not None:
+                    paid_at = paid_at.astimezone(timezone.utc)
+                paid_on = paid_at.date()
+            try:
+                with conn.begin_nested():
+                    result = conn.execute(
+                        text(
+                            "INSERT INTO payments "
+                            "(id, organization_id, invoice_id, amount, currency_code, paid_on, "
+                            "method, reference, notes, status, source, void_reason) "
+                            "SELECT :id, :organization_id, :invoice_id, :amount, :currency_code, :paid_on, "
+                            "'other', '', '', 'recorded', 'legacy_migration', '' "
+                            "WHERE NOT EXISTS (SELECT 1 FROM payments p WHERE p.invoice_id = :invoice_id)"
+                        ),
+                        {
+                            "id": str(uuid.uuid4()),
+                            "organization_id": organization_id,
+                            "invoice_id": invoice_id,
+                            "amount": total,
+                            "currency_code": currency_code,
+                            "paid_on": paid_on,
+                        },
+                    )
+                    created += result.rowcount or 0
+            except Exception as exc:  # a concurrent process won the race on this invoice
+                if exc.__class__.__name__ != "IntegrityError":
+                    raise
+
+    if created:
+        logger.info("payments backfill: created %d legacy_migration payment(s)", created)
+    return created
