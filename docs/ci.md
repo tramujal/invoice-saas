@@ -21,8 +21,10 @@ opt-in).
 ## Python and Node versions
 
 The backend targets **Python 3.12**: `.python-version`, the `Dockerfile`
-(`python:3.12-slim`), the README, and CI. The first backend job still pins
-`"3.12"` literally; the others read `.python-version`. Keep them in step. This
+(`python:3.12-slim`), the README, `render.yaml` (`PYTHON_VERSION`, a full
+`3.12.x` as Render requires) and CI. The first backend job still pins `"3.12"`
+literally; the others read `.python-version`. `tests/test_python_version_pins.py`
+fails if the major.minor of those pins drift apart. This
 matters: Python 3.14 evaluates annotations lazily, so code that references a
 class defined later in a module, or one that is never imported, runs fine on
 3.14 and raises `NameError` at import time on 3.12 (two such bugs were found

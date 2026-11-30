@@ -49,13 +49,13 @@ service only.
    | `JWT_SECRET_KEY` | A fresh random secret: `python -c "import secrets; print(secrets.token_urlsafe(48))"`. With `ENVIRONMENT=production` the app refuses to start without one (an empty or whitespace-only value counts as missing). |
    | `CORS_ALLOWED_ORIGINS` | Your Vercel origin, e.g. `https://your-demo.vercel.app` (no trailing slash). Set it after step 3 and redeploy. |
    | `FRONTEND_BASE_URL` | The same Vercel origin. Every e-mailed link and the public quote link are built from it. |
-   | `PYTHON_VERSION` | Not set by `render.yaml`. The repository targets **Python 3.12** (`.python-version`, `Dockerfile`, CI) and has only been tested on 3.12 and 3.14. If your Render service doesn't end up on 3.12, add `PYTHON_VERSION` with a full `3.12.x` version. *Unverified: no Render deploy was run for this document.* |
+   | `PYTHON_VERSION` | **Already set by `render.yaml`** to `3.12.16`, so you don't enter it. The repository targets Python 3.12 (`.python-version`, `Dockerfile`, CI). Render's own default for new services is a newer Python (3.14.x per its docs on 2026-11-30), where import-time bugs that only show on 3.12 stay hidden. Render requires a **full** `x.y.z` here and gives it precedence over `.python-version`. If you change it, change all the pins together; `tests/test_python_version_pins.py` fails if their major.minor drift. *Behaviour checked against Render's documentation; no Render deploy was run.* |
    | `BILLING_PROVIDER` | Leave unset or `none` (nothing is ever charged). |
    | `GOOGLE_OAUTH_ENABLED` | Leave unset/`false`. |
    | `RESEND_API_KEY`, `EMAIL_FROM` | Leave empty for the demo (see below). |
    | `AI_PROVIDER`, `AI_MODEL`, `ANTHROPIC_API_KEY` / `GEMINI_API_KEY` | Leave empty unless you want the assistant live. In production `AI_MODEL` must be set explicitly, and **a public demo with a live AI key lets strangers spend your quota** — see [What not to expose](#what-not-to-expose). |
 
-   `ENVIRONMENT=production`, `TRUSTED_PROXY_HOPS=1` and the start command are
+   `ENVIRONMENT=production`, `PYTHON_VERSION`, `TRUSTED_PROXY_HOPS=1` and the start command are
    already set in `render.yaml`. `TRUSTED_PROXY_HOPS=1` matters: it makes the rate
    limiter trust exactly one proxy hop.
 3. Deploy. The API creates and migrates its schema on startup (idempotent

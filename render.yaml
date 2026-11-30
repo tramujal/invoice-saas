@@ -21,6 +21,18 @@ services:
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --forwarded-allow-ips=
 
     envVars:
+      # Pins the Python runtime to the version the repo targets (Dockerfile,
+      # CI and .python-version all say 3.12). Without it Render uses its own
+      # default for the service's creation date -- 3.14.x for services
+      # created from 2026-11-03 on (https://render.com/docs/python-version) --
+      # and this code base had import-time bugs that only appear on 3.12 and
+      # were hidden on 3.14. Render requires a FULLY QUALIFIED version here
+      # (x.y.z) and gives this variable precedence over .python-version, which
+      # may omit the patch. When bumping Python, change this, .python-version,
+      # the Dockerfile and ci.yml together (tests/test_python_version_pins.py
+      # fails if their major.minor drift apart).
+      - key: PYTHON_VERSION
+        value: "3.12.16"
       - key: ENVIRONMENT
         value: production
       - key: DATABASE_URL
@@ -180,6 +192,9 @@ services:
 #     buildCommand: pip install -r requirements.txt
 #     startCommand: python -m app.jobs.worker
 #     envVars:
+#       # Same pin as the web service (see the comment there).
+#       - key: PYTHON_VERSION
+#         value: "3.12.16"
 #       - key: ENVIRONMENT
 #         value: production
 #       # THE SAME Neon connection string as the web service. Note the
