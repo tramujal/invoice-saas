@@ -20,6 +20,7 @@ from app import google_oauth
 from app.google_oauth import (
     GoogleIdentity,
     GoogleOAuthError,
+    GoogleRegistrationsDisabledError,
     create_google_user,
     find_or_link_user,
     verify_google_id_token,
@@ -214,6 +215,92 @@ def test_find_or_link_user_creates_new_account_when_nothing_matches(db_session):
     assert user.google_sub == "sub-fresh"
 
 
+# --- registrations switch (PlatformSettings.registrations_enabled) ---------
+#
+# /auth/register refuses new accounts when registrations are switched off;
+# Google sign-in must refuse to CREATE one too, while existing users keep
+# signing in (including linking Google to an existing password account).
+
+
+def _set_registrations(db_session, enabled: bool) -> None:
+    from app.services.platform_settings import get_or_create_settings_row
+
+    row = get_or_create_settings_row(db_session)
+    row.registrations_enabled = enabled
+    db_session.commit()
+
+
+def _user_count(db_session, email: str) -> int:
+    return db_session.query(User).filter_by(email=email).count()
+
+
+def test_create_google_user_is_blocked_when_registrations_are_disabled(db_session):
+    _set_registrations(db_session, False)
+    identity = GoogleIdentity(sub="sub-blocked", email="blocked@example.com", email_verified=True, name="X", locale=None)
+
+    with pytest.raises(GoogleRegistrationsDisabledError):
+        create_google_user(db_session, identity)
+
+    db_session.rollback()
+    assert _user_count(db_session, "blocked@example.com") == 0  # nothing was written
+
+
+def test_registrations_disabled_error_is_still_a_generic_google_error():
+    # A caller that only knows the generic failure must still handle it.
+    assert issubclass(GoogleRegistrationsDisabledError, GoogleOAuthError)
+
+
+def test_find_or_link_user_blocks_a_brand_new_identity_when_registrations_are_disabled(db_session):
+    _set_registrations(db_session, False)
+    identity = GoogleIdentity(sub="sub-new-blocked", email="newblocked@example.com", email_verified=True, name="X", locale=None)
+
+    with pytest.raises(GoogleRegistrationsDisabledError):
+        find_or_link_user(db_session, identity)
+
+    db_session.rollback()
+    assert _user_count(db_session, "newblocked@example.com") == 0
+    assert db_session.query(User).filter_by(google_sub="sub-new-blocked").count() == 0
+
+
+def test_find_or_link_user_still_signs_in_an_existing_google_user_when_registrations_are_disabled(db_session):
+    identity = GoogleIdentity(sub="sub-existing", email="existing-google@example.com", email_verified=True, name="X", locale=None)
+    created = find_or_link_user(db_session, identity)  # registrations are open here
+
+    _set_registrations(db_session, False)
+    again = find_or_link_user(db_session, identity)
+
+    assert again.id == created.id
+    assert _user_count(db_session, "existing-google@example.com") == 1
+
+
+def test_find_or_link_user_still_links_an_existing_password_account_when_registrations_are_disabled(db_session):
+    org = make_org_with_owner(db_session, email="password-user-linking@example.com")
+    _set_registrations(db_session, False)
+    identity = GoogleIdentity(
+        sub="sub-link-while-closed", email="password-user-linking@example.com", email_verified=True, name="X", locale=None
+    )
+
+    linked = find_or_link_user(db_session, identity)
+
+    assert linked.id == org.user.id  # linking creates no account, so it is allowed
+    assert linked.google_sub == "sub-link-while-closed"
+    assert _user_count(db_session, "password-user-linking@example.com") == 1
+
+
+def test_find_or_link_user_creates_a_new_account_again_once_registrations_are_re_enabled(db_session):
+    identity = GoogleIdentity(sub="sub-toggle", email="toggle@example.com", email_verified=True, name="X", locale=None)
+
+    _set_registrations(db_session, False)
+    with pytest.raises(GoogleRegistrationsDisabledError):
+        find_or_link_user(db_session, identity)
+    db_session.rollback()
+
+    _set_registrations(db_session, True)
+    user = find_or_link_user(db_session, identity)
+    assert user.email == "toggle@example.com"
+    assert user.google_sub == "sub-toggle"
+
+
 # --- HTTP layer: full flow -------------------------------------------------
 
 
@@ -403,3 +490,73 @@ def test_password_login_fails_cleanly_for_google_only_account(db_session, client
 
     response = client.post("/auth/login", json={"email": "pwtest@example.com", "password": "WhateverPass1"})
     assert response.status_code == 401  # same generic error as any wrong password, no special oracle
+
+
+# --- HTTP layer: the callback honours the registrations switch -------------
+
+
+def _drive_callback(client, monkeypatch, identity):
+    """Runs GET /auth/google/callback with only the network-facing pieces
+    stubbed (state lookup, code exchange, ID-token verification), so the
+    REAL find_or_link_user / create_google_user / router code runs."""
+    import types
+
+    monkeypatch.setattr(google_oauth, "_consume_state", lambda db, state, cookie_state: types.SimpleNamespace(nonce="n"))
+    monkeypatch.setattr(google_oauth, "_exchange_code_for_id_token", lambda code: "fake-id-token")
+    monkeypatch.setattr(google_oauth, "verify_google_id_token", lambda token, expected_nonce: identity)
+    client.cookies.set("google_oauth_state", "state-1")
+    return client.get("/auth/google/callback?code=c&state=state-1", follow_redirects=False)
+
+
+def test_callback_redirects_with_registrations_disabled_for_a_new_google_user(client, db_session, monkeypatch):
+    _set_registrations(db_session, False)
+    identity = GoogleIdentity(sub="sub-http-new", email="http-new@example.com", email_verified=True, name="X", locale=None)
+
+    response = _drive_callback(client, monkeypatch, identity)
+
+    assert response.status_code == 302
+    location = response.headers["location"]
+    assert "google_error=registrations_disabled" in location  # same code /auth/register uses
+    assert "google_handoff" not in location  # no session is handed out
+    db_session.expire_all()
+    assert _user_count(db_session, "http-new@example.com") == 0
+
+
+def test_callback_signs_in_an_existing_google_user_when_registrations_are_disabled(client, db_session, monkeypatch):
+    identity = GoogleIdentity(sub="sub-http-existing", email="http-existing@example.com", email_verified=True, name="X", locale=None)
+    find_or_link_user(db_session, identity)  # the account already exists
+    _set_registrations(db_session, False)
+
+    response = _drive_callback(client, monkeypatch, identity)
+
+    assert response.status_code == 302
+    assert "google_handoff=" in response.headers["location"]
+    assert "google_error" not in response.headers["location"]
+
+
+def test_callback_creates_a_new_google_user_when_registrations_are_enabled(client, db_session, monkeypatch):
+    identity = GoogleIdentity(sub="sub-http-open", email="http-open@example.com", email_verified=True, name="X", locale=None)
+
+    response = _drive_callback(client, monkeypatch, identity)
+
+    assert response.status_code == 302
+    assert "google_handoff=" in response.headers["location"]
+    db_session.expire_all()
+    assert _user_count(db_session, "http-open@example.com") == 1
+
+
+def test_register_and_google_agree_on_the_error_code(client, db_session, monkeypatch):
+    """/auth/register answers 403 {code: registrations_disabled}; the
+    Google callback must carry that very same code."""
+    _set_registrations(db_session, False)
+
+    register = client.post(
+        "/auth/register",
+        json={"email": "agree@example.com", "password": "Correct-Horse-1", "organization_name": "Acme"},
+    )
+    assert register.status_code == 403
+    register_code = register.json()["detail"]["code"]
+
+    identity = GoogleIdentity(sub="sub-agree", email="agree-google@example.com", email_verified=True, name="X", locale=None)
+    google = _drive_callback(client, monkeypatch, identity)
+    assert f"google_error={register_code}" in google.headers["location"]

@@ -158,12 +158,14 @@ Things to know about this switch:
 
 - It lives in the database, so it survives redeploys but resets to *open* if you
   ever recreate the database.
-- **It does not cover Google sign-in.** The "Continue with Google" path creates a
-  new account without consulting the switch. Google sign-in is off by default;
-  keep `GOOGLE_OAUTH_ENABLED` unset on a demo (see the next section). This gap was
-  found while writing this document and has not been changed.
-- Maintenance mode (same settings page) also blocks registration, but blocks other
-  activity as well — it is not a substitute.
+- **It also covers Google sign-in.** With the switch off, a Google sign-in that
+  would create a *new* account is refused (the browser lands on the login page with
+  a localized message); existing users, including linking Google to an existing
+  password account, still sign in. Google sign-in is off by default anyway; keep
+  `GOOGLE_OAUTH_ENABLED` unset on a demo (see the next section).
+- Maintenance mode (same settings page) also blocks `/auth/register`, but blocks
+  other activity as well — it is not a substitute, and it does **not** stop a
+  Google sign-in from creating an account (known gap).
 - The platform-admin account you created is a real privilege. Don't share it, and
   revoke it (`--revoke`) when you no longer need the console.
 
@@ -178,9 +180,8 @@ Things to know about this switch:
 - **Don't give the shared demo user platform-admin rights.** The seed doesn't, and
   the operator console must not be reachable from a shared login.
 - **Don't enable the AI assistant, Stripe, Google sign-in, e-mail or WhatsApp on a
-  public demo** unless you accept the cost/abuse exposure. Google sign-in in
-  particular bypasses the registration switch. WhatsApp is experimental and
-  unofficial and should not be enabled at all.
+  public demo** unless you accept the cost/abuse exposure. WhatsApp is
+  experimental and unofficial and should not be enabled at all.
 - **Don't use `docker-compose.yml` for hosting.** Its JWT secret and database
   password are public development defaults. Use only the Render/Neon/Vercel
   secrets you generated.

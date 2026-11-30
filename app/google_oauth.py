@@ -82,6 +82,19 @@ class GoogleOAuthError(Exception):
     server-side."""
 
 
+class GoogleRegistrationsDisabledError(GoogleOAuthError):
+    """A verified Google identity matched no existing user, so signing in
+    would have created a brand-new account -- but the platform has new
+    registrations switched off (PlatformSettings.registrations_enabled).
+
+    A subclass of GoogleOAuthError so any caller that only knows the
+    generic failure still handles it safely; the callback router catches
+    this one first so it can redirect with the same `registrations_disabled`
+    code /auth/register answers with (403) instead of a generic failure.
+    Existing users -- including linking a verified Google identity to an
+    existing password account -- are never affected."""
+
+
 def _aware(value: datetime) -> datetime:
     return value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
 
@@ -324,6 +337,14 @@ def create_google_user(db: Session, identity: GoogleIdentity) -> User:
     from app.services.platform_settings import get_effective_settings
 
     settings = get_effective_settings(db)
+
+    # The same switch /auth/register enforces. This function is the single
+    # place a Google sign-in can mint a new account, so the check lives here
+    # (not in a caller) and a new caller can't bypass it. Raised before any
+    # row is written.
+    if not settings.registrations_enabled:
+        logger.info("create_google_user: refused, new registrations are disabled")
+        raise GoogleRegistrationsDisabledError("new registrations are disabled")
 
     # Google's locale claim is a loose BCP-47 tag ("en", "es-419", "en-GB",
     # ...) -- only its language subtag is ever consulted, and only when it

@@ -128,6 +128,22 @@ rejected outright by `verify_google_id_token`, closing the obvious
 account-takeover vector (an attacker registering an unverified Google
 account with a victim's real email address).
 
+### Interaction with the registrations switch
+
+Case 3 is an account creation, so it honours the platform's *New
+registrations* setting (`PlatformSettings.registrations_enabled`), exactly
+like `POST /auth/register`. `create_google_user` — the one place a Google
+sign-in can mint an account — raises `GoogleRegistrationsDisabledError`
+before writing anything when the switch is off, and the callback redirects to
+`/login?google_error=registrations_disabled`. (`/auth/register` answers with
+a JSON `403 {"code": "registrations_disabled"}`; a browser redirect can't
+carry that body, so the same code string rides the redirect and the login page
+shows a localized EN/ES message.) Cases 1 and 2 are unaffected: existing
+users, and linking Google onto an existing password account, still sign in.
+
+Known gap: maintenance mode blocks `/auth/register` but not Google account
+creation.
+
 ## Password-less accounts
 
 A Google-only account still has a `hashed_password` value (the column

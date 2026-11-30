@@ -422,11 +422,13 @@ hidden; they're what I would raise myself.
   every login fails with a 500 because PyJWT refuses an empty key. A
   misconfiguration trap, not a forgeable-token hole; fix with `.strip() or default`
   plus the production check.
-- **Open registration is the default, and the off-switch doesn't cover Google
-  sign-in.** Sign-up can be disabled with a database-backed platform setting
-  (operator console, `/admin/settings`), but `create_google_user` never consults
-  it. Google sign-in is off by default; on a public demo keep it off. See
-  [`deploy_demo.md`](deploy_demo.md#closing-sign-up-on-the-hosted-demo).
+- **Open registration is the default.** Sign-up can be disabled with a
+  database-backed platform setting (operator console, `/admin/settings`); it now
+  gates both `/auth/register` and Google account creation (a Google sign-in bypass
+  found on 2026-11-30 was fixed). Remaining gaps: maintenance mode blocks
+  `/auth/register` but not Google account creation, and with registrations off an
+  invited person can't create the account they'd need to accept an invitation.
+  See [`deploy_demo.md`](deploy_demo.md#closing-sign-up-on-the-hosted-demo).
 - **The demo seed uses well-known passwords** unless overridden by environment
   variables — see [`deploy_demo.md`](deploy_demo.md).
 

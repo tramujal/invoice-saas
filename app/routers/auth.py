@@ -22,6 +22,7 @@ from app.email_verification import (
 from app.google_oauth import (
     STATE_TTL_MINUTES,
     GoogleOAuthError,
+    GoogleRegistrationsDisabledError,
     begin_authorization,
     complete_google_sign_in,
     consume_handoff,
@@ -694,6 +695,11 @@ def google_callback(
     cookie_state = request.cookies.get(GOOGLE_STATE_COOKIE_NAME)
     try:
         user = complete_google_sign_in(db, code=code, state=state, cookie_state=cookie_state)
+    except GoogleRegistrationsDisabledError:
+        # A browser redirect can't carry /auth/register's JSON 403 body, so
+        # the same code string rides the redirect instead and the login page
+        # shows a localized message. Nothing was created.
+        return _error_redirect("registrations_disabled")
     except GoogleOAuthError as exc:
         logger.warning("google_callback: sign-in failed: %s", exc)
         return _error_redirect("google_failed")

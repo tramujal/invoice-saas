@@ -35,6 +35,9 @@ const KNOWN_GOOGLE_ERROR_CODES = new Set([
   "google_invalid_request",
   "google_failed",
   "account_disabled",
+  // A NEW Google account was needed but the platform has registrations
+  // switched off -- the same code /auth/register answers with (403).
+  "registrations_disabled",
   "invalid_handoff",
   "no_organization",
   "generic",

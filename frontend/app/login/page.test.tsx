@@ -152,4 +152,37 @@ describe("LoginPage Google Sign-In", () => {
 
     expect(await screen.findByText("Google sign-in was cancelled.")).toBeInTheDocument();
   });
+
+  // The backend redirects here with ?google_error=registrations_disabled when
+  // a NEW Google account would have been created while registrations are off
+  // (the same code /auth/register answers with). It must read as a clear,
+  // localized explanation, never the generic "sign-in failed".
+  it("explains in English that Google sign-in can't create an account while registrations are disabled", async () => {
+    mockSearchParams = new URLSearchParams("google_error=registrations_disabled");
+    mockPublicGet({ googleEnabled: true, registrationsEnabled: false });
+
+    renderWithProviders(<LoginPage />);
+
+    expect(
+      await screen.findByText(
+        "New registrations are currently disabled, so Google sign-in can't create a new account. Existing accounts can still sign in."
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Google sign-in failed. Please try again.")).not.toBeInTheDocument();
+  });
+
+  it("explains in Spanish that Google sign-in can't create an account while registrations are disabled", async () => {
+    window.localStorage.setItem("invoicing_marketing_language", "es");
+    mockSearchParams = new URLSearchParams("google_error=registrations_disabled");
+    mockPublicGet({ googleEnabled: true, registrationsEnabled: false });
+
+    renderWithProviders(<LoginPage />);
+
+    expect(
+      await screen.findByText(
+        "Los nuevos registros están desactivados actualmente, por lo que el inicio de sesión con Google no puede crear una cuenta nueva. Las cuentas existentes pueden seguir iniciando sesión."
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByText("El inicio de sesión con Google falló. Intenta de nuevo.")).not.toBeInTheDocument();
+  });
 });
