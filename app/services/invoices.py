@@ -579,6 +579,20 @@ def claim_and_send_reminder(
         db.commit()
         raise InvoiceAlreadyPaidError(invoice.id)
 
+    # Phase 34 -- the ledger, not the stored flag, decides whether anything is
+    # still owed. An invoice a credit note has brought to zero is not 'paid'
+    # (no payment settled it) but owes nothing, so no reminder is sent. Same
+    # skip, same exception: the job and the manual button already handle it.
+    # Imported lazily because app.services.payments depends on this module.
+    from app.services.payments import get_invoice_money
+
+    money = get_invoice_money(db, invoice)
+    if money.balance_due <= 0:
+        reminder.status = ReminderStatus.skipped.value
+        reminder.failure_code = "invoice_nothing_owed"
+        db.commit()
+        raise InvoiceAlreadyPaidError(invoice.id)
+
     if invoice.due_date is None:
         reminder.status = ReminderStatus.skipped.value
         reminder.failure_code = "invoice_due_date_missing"
@@ -590,13 +604,19 @@ def claim_and_send_reminder(
     if reminder_type == ReminderType.before_due or (
         reminder_type == ReminderType.manual and days_from_due > 0
     ):
-        subject, body = build_before_due_reminder_email(invoice, customer, days_from_due)
+        subject, body = build_before_due_reminder_email(
+            invoice, customer, days_from_due, amount_due=money.balance_due, paid_so_far=money.amount_paid
+        )
     elif reminder_type == ReminderType.after_due or (
         reminder_type == ReminderType.manual and days_from_due < 0
     ):
-        subject, body = build_after_due_reminder_email(invoice, customer, -days_from_due)
+        subject, body = build_after_due_reminder_email(
+            invoice, customer, -days_from_due, amount_due=money.balance_due, paid_so_far=money.amount_paid
+        )
     else:
-        subject, body = build_due_today_reminder_email(invoice, customer)
+        subject, body = build_due_today_reminder_email(
+            invoice, customer, amount_due=money.balance_due, paid_so_far=money.amount_paid
+        )
 
     email_sender = get_email_sender()
     pdf_bytes = render_invoice_pdf(invoice)
