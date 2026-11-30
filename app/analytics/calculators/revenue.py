@@ -24,6 +24,7 @@ from app.models import Invoice, Organization
 from app.org_time import get_organization_today
 from app.payment_status import PaymentStatus
 from app.services.adjustment_notes import get_adjusted_totals_by_invoice
+from app.services.payments import get_money_by_invoice
 
 
 def get_revenue_by_currency(
@@ -57,53 +58,95 @@ def get_revenue_by_currency(
 
 @dataclass(frozen=True)
 class RevenueBreakdown:
-    """One currency's revenue, split by EFFECTIVE payment status -- `paid`
-    + `outstanding` always sums back to `total` (outstanding means
-    "pending or overdue," not a third, overlapping bucket)."""
+    """One currency's booked revenue and how much of it is collected, still
+    owed, and overdue -- from the payments ledger (Phase 34), never from the
+    stored status flag.
+
+        total        gross booked: the sum of Invoice.total, never adjusted
+                     (the historical figure, unchanged by notes or payments)
+        adjustments  net of ISSUED credit (-) and debit (+) notes
+        paid         the part of what is owed that payments have covered
+        outstanding  what is still owed: balance_due, floored at zero
+        overdue      the part of `outstanding` on invoices past their due date
+        overpaid     what customers have paid beyond what is now owed
+                     (a credit note issued after payment); reported on its
+                     own, never netted into paid or outstanding
+
+    The identity that replaces the old "paid + outstanding = total":
+
+        total + adjustments  ==  paid + outstanding
+
+    `outstanding` is no longer 'total minus paid': a credit note or a debit
+    note moves what is owed without moving the gross total, and the
+    adjustments column is what reconciles the two. Draft and void notes and
+    void payments contribute nothing.
+    """
 
     currency_code: str
     total: Decimal
     paid: Decimal
     outstanding: Decimal
     overdue: Decimal
+    adjustments: Decimal = Decimal("0")
+    overpaid: Decimal = Decimal("0")
 
 
 def get_revenue_breakdown(
     db: Session, organization_id: str, *, window: TimeWindow | None = None
 ) -> list[RevenueBreakdown]:
-    """Paid / outstanding / overdue revenue per currency, from a single
-    query -- never three separate sums, since every invoice's effective
-    status has to be derived in Python anyway (see app.effective_status)
-    and the same fetched rows already carry currency_code and total."""
+    """Booked / paid / outstanding / overdue revenue per currency for the
+    invoices CREATED in `window`.
+
+    Every money figure comes from the payments ledger's own money view
+    (app.services.payments.get_money_by_invoice: ONE bounded set of queries
+    for the whole organization, never per invoice, and no payment or note
+    arithmetic spelled out here). Currencies are never mixed. See
+    RevenueBreakdown for the identity the columns satisfy.
+
+    Overdue still follows app.effective_status for the LABEL (an invoice with a
+    due date is overdue iff that date has passed; one without a due date keeps
+    whatever status was stored) -- but the AMOUNT counted is what is actually
+    still owed, so a part-paid overdue invoice contributes its remaining
+    balance, and one that owes nothing contributes nothing.
+    """
     organization = db.get(Organization, organization_id)
     today_local = get_organization_today(organization)
 
     query = select(
-        Invoice.currency_code, Invoice.total, Invoice.payment_status, Invoice.due_date
+        Invoice.id, Invoice.currency_code, Invoice.payment_status, Invoice.due_date
     ).where(Invoice.organization_id == organization_id)
     if window is not None:
         query = query.where(Invoice.created_at >= window.start, Invoice.created_at < window.end)
+    rows = db.execute(query).all()
+    money = get_money_by_invoice(db, organization_id)
 
+    zero = Decimal("0")
     totals: dict[str, dict[str, Decimal]] = {}
-    for row in db.execute(query).all():
+    for row in rows:
+        m = money[row.id]
         bucket = totals.setdefault(
             row.currency_code,
-            {"total": Decimal("0"), "paid": Decimal("0"), "overdue": Decimal("0")},
+            {k: zero for k in ("total", "adjustments", "paid", "outstanding", "overdue", "overpaid")},
         )
-        bucket["total"] += row.total
-        effective = get_effective_payment_status(row, today_local)
-        if effective == PaymentStatus.paid:
-            bucket["paid"] += row.total
-        elif effective == PaymentStatus.overdue:
-            bucket["overdue"] += row.total
+        bucket["total"] += m.original_total
+        bucket["adjustments"] += m.adjusted_total - m.original_total
+        # The part of the payments that covers what is owed: capped at the
+        # adjusted total, so paid + outstanding == total + adjustments always.
+        bucket["paid"] += min(m.amount_paid, max(m.adjusted_total, zero))
+        bucket["outstanding"] += m.remaining
+        bucket["overpaid"] += max(zero, -m.balance_due)
+        if m.remaining > zero and get_effective_payment_status(row, today_local) == PaymentStatus.overdue:
+            bucket["overdue"] += m.remaining
 
     return [
         RevenueBreakdown(
             currency_code=code,
             total=quantize_money(values["total"]),
             paid=quantize_money(values["paid"]),
-            outstanding=quantize_money(values["total"] - values["paid"]),
+            outstanding=quantize_money(values["outstanding"]),
             overdue=quantize_money(values["overdue"]),
+            adjustments=quantize_money(values["adjustments"]),
+            overpaid=quantize_money(values["overpaid"]),
         )
         for code, values in sorted(totals.items())
     ]

@@ -24,6 +24,7 @@ from app.effective_status import get_effective_payment_status
 from app.models import Invoice, Organization
 from app.org_time import get_organization_today
 from app.payment_status import PaymentStatus
+from app.services.payments import get_money_by_invoice
 
 
 @dataclass(frozen=True)
@@ -103,17 +104,22 @@ def get_pending_by_currency(db: Session, organization_id: str) -> dict[str, Deci
     helper instead. Changing that classification is a real product
     decision, not something this phase's refactor should do as a side
     effect -- see this phase's own completion report for the tradeoff."""
-    rows = dict(
-        db.execute(
-            select(Invoice.currency_code, func.coalesce(func.sum(Invoice.total), 0))
-            .where(
-                Invoice.organization_id == organization_id,
-                Invoice.payment_status == PaymentStatus.pending.value,
-            )
-            .group_by(Invoice.currency_code)
-        ).all()
-    )
-    return {code: quantize_money(total) for code, total in rows.items()}
+    # Phase 34 -- the amount is what is still OWED (the ledger's balance_due,
+    # floored at zero), not the invoice's face value: a part-paid invoice
+    # contributes its remaining balance, and one a credit note has cleared
+    # contributes nothing. WHICH invoices count is unchanged (stored status
+    # "pending", per the paragraph above); only the amount became correct.
+    pending = db.execute(
+        select(Invoice.id, Invoice.currency_code).where(
+            Invoice.organization_id == organization_id,
+            Invoice.payment_status == PaymentStatus.pending.value,
+        )
+    ).all()
+    money = get_money_by_invoice(db, organization_id)
+    totals: dict[str, Decimal] = {}
+    for invoice_id, currency_code in pending:
+        totals[currency_code] = totals.get(currency_code, Decimal("0")) + money[invoice_id].remaining
+    return {code: quantize_money(total) for code, total in totals.items()}
 
 
 def get_monthly_invoice_counts(

@@ -24,6 +24,7 @@ from app.models import (
     Organization,
     OrganizationInvitation,
     OrganizationMember,
+    Payment,
     Plan,
     Product,
     Subscription,
@@ -269,16 +270,40 @@ def make_invoice(
 
 
 def mark_invoice_paid(db, invoice, *, paid_at: datetime | None = None) -> None:
-    """Test-only shortcut that sets payment_status/paid_at directly,
-    bypassing update_invoice_payment_status_record (and therefore its
-    emit_event side effects) -- used to build deterministic
+    """Test-only shortcut that marks an invoice paid on a specific, backdated
+    timestamp, bypassing update_invoice_payment_status_record (and therefore
+    its emit_event side effects) -- used to build deterministic
     payment-delay history for app.financial_intelligence tests, where a
     test needs many invoices paid on specific, backdated timestamps
     rather than "now". Real payment-status transitions in the app always
-    go through update_invoice_payment_status_record; this helper exists
-    only because that function always stamps real wall-clock time."""
+    go through the ledger (app.services.payments); this helper exists only
+    because that path always stamps real wall-clock time.
+
+    Phase 34: paid status now lives in the payments ledger, so this also
+    writes the payment the legacy backfill would have written for the same
+    invoice (source=legacy_migration, amount = the invoice total, dated by
+    paid_at). A test that marks an invoice paid therefore sees the same
+    ledger a migrated production database has."""
+    from app.payment_method import PaymentMethod
+    from app.payment_record_status import PaymentRecordStatus
+    from app.payment_source import PaymentSource
+
+    moment = paid_at if paid_at is not None else datetime.now(timezone.utc)
     invoice.payment_status = PaymentStatus.paid.value
-    invoice.paid_at = paid_at if paid_at is not None else datetime.now(timezone.utc)
+    invoice.paid_at = moment
+    paid_on = (moment if moment.tzinfo is None else moment.astimezone(timezone.utc)).date()
+    db.add(
+        Payment(
+            organization_id=invoice.organization_id,
+            invoice_id=invoice.id,
+            amount=invoice.total,
+            currency_code=invoice.currency_code,
+            paid_on=paid_on,
+            method=PaymentMethod.other.value,
+            status=PaymentRecordStatus.recorded.value,
+            source=PaymentSource.legacy_migration.value,
+        )
+    )
     db.commit()
     db.refresh(invoice)
 

@@ -55,7 +55,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.invoice_numbering import format_invoice_number
@@ -245,12 +245,26 @@ def get_invoice_money(db: Session, invoice: Invoice) -> InvoiceMoney:
 
 
 def get_amount_paid_by_invoice(
-    db: Session, organization_id: str, invoice_ids: list[str] | None = None
+    db: Session,
+    organization_id: str,
+    invoice_ids: list[str] | None = None,
+    *,
+    as_of: date | None = None,
 ) -> dict[str, Decimal]:
     """Recorded payments per invoice as ONE bounded query -- what analytics
     and receivables use, never a per-invoice call in a loop and never their
     own payment arithmetic. Invoices with no recorded payment are absent, so
-    callers use `.get(invoice_id, 0)`."""
+    callers use `.get(invoice_id, 0)`.
+
+    `as_of` limits it to payments dated on or before that day, for the
+    historical receivables snapshot. A payment with NO date (paid_on is NULL:
+    a legacy payment whose date was never stored) counts as paid before any
+    as_of date -- the conservative choice, because it can only ever UNDER-count
+    historical outstanding, never over-count it. That is the same assumption
+    the snapshot always made for such invoices. (Payments voided LATER are not
+    reconstructed: a payment that is void today does not count even for a past
+    date. Stated limitation, like the notes' in docs/credit_debit_notes.md.)
+    """
     query = (
         select(Payment.invoice_id, func.coalesce(func.sum(Payment.amount), 0))
         .where(
@@ -259,6 +273,8 @@ def get_amount_paid_by_invoice(
         )
         .group_by(Payment.invoice_id)
     )
+    if as_of is not None:
+        query = query.where(or_(Payment.paid_on.is_(None), Payment.paid_on <= as_of))
     if invoice_ids is not None:
         if not invoice_ids:
             return {}
@@ -314,18 +330,54 @@ def get_money_by_invoice(
     return result
 
 
+def get_collected_by_month(
+    db: Session, organization_id: str, *, since: date
+) -> dict[tuple[str, str], Decimal]:
+    """{(currency_code, "YYYY-MM"): cash collected that month} -- what the
+    "collected" figures report.
+
+    Counts RECORDED payments by the month of their own paid_on date, so a
+    partial payment lands in the month it was received, a void payment never
+    counts, and an invoice paid in three instalments contributes to three
+    months. Gross invoice totals and issued credit notes do not touch it: a
+    credit note is not a refund, and this reports money received.
+
+    A payment with no date (a legacy payment whose date was never stored) is
+    left out, exactly as such invoices were already left out of dated
+    collected figures before the ledger existed.
+    """
+    rows = db.execute(
+        select(Payment.currency_code, Payment.paid_on, Payment.amount).where(
+            Payment.organization_id == organization_id,
+            Payment.status == PaymentRecordStatus.recorded.value,
+            Payment.paid_on.is_not(None),
+            Payment.paid_on >= since,
+        )
+    ).all()
+    collected: dict[tuple[str, str], Decimal] = {}
+    for currency_code, paid_on, amount in rows:
+        key = (currency_code, paid_on.strftime("%Y-%m"))
+        collected[key] = collected.get(key, ZERO) + Decimal(str(amount))
+    return {k: _q(v) for k, v in collected.items()}
+
+
 # --- reading payments ----------------------------------------------------
 
 
 def list_payments(db: Session, organization_id: str, invoice_id: str) -> list[Payment]:
     """Every payment on one invoice (recorded AND void -- history is never
-    hidden), oldest first. The invoice must be in this organization."""
+    hidden), in LEDGER order: by the date the money was received, earliest
+    first, then by when it was recorded. A payment with no date (a legacy
+    payment whose date was never stored) sorts first. The final tiebreak is
+    the id, only so the order is always fully deterministic -- two payments
+    recorded in the same instant must not swap places between requests.
+    The invoice must be in this organization."""
     _require_invoice_in_org(db, organization_id, invoice_id)
     return list(
         db.scalars(
             select(Payment)
             .where(Payment.organization_id == organization_id, Payment.invoice_id == invoice_id)
-            .order_by(Payment.created_at.asc(), Payment.id.asc())
+            .order_by(Payment.paid_on.asc().nulls_first(), Payment.created_at.asc(), Payment.id.asc())
         ).all()
     )
 

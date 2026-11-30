@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.models import Customer, Invoice, Organization
 from app.org_time import get_organization_today
 from app.payment_status import PaymentStatus
+from app.services.payments import get_money_by_invoice
 
 # Defensive ceiling -- realistically very few SMBs have more than this many
 # simultaneously overdue invoices at once; bounds the query even in a
@@ -70,8 +71,16 @@ def get_overdue_invoice_details(
         .order_by(Invoice.created_at.asc())
         .limit(OVERDUE_DETAIL_LIMIT)
     ).all()
+    # Phase 34 -- the amount of each overdue invoice is what is still OWED
+    # (the ledger's balance_due), not its face value, and an invoice that owes
+    # nothing (a credit note cleared it) is not an overdue receivable at all.
+    # At most OVERDUE_DETAIL_LIMIT ids, so the lookup list is bounded.
+    money = get_money_by_invoice(db, organization_id, [inv.id for inv in rows])
     details = []
     for inv in rows:
+        owed = money[inv.id].remaining
+        if owed <= 0:
+            continue
         created_at = inv.created_at
         # SQLite returns naive datetimes even for DateTime(timezone=True)
         # columns (Postgres returns aware ones) -- normalize once here,
@@ -83,7 +92,7 @@ def get_overdue_invoice_details(
                 invoice_number=inv.invoice_number,
                 invoice_id=inv.id,
                 customer_name=inv.customer_name,
-                total=inv.total,
+                total=owed,
                 currency_code=inv.currency_code,
                 created_at=created_at,
             )
@@ -123,16 +132,20 @@ def get_due_soon_invoice_details(
         .order_by(Invoice.due_date.asc())
         .limit(DUE_SOON_DETAIL_LIMIT)
     ).all()
+    # Phase 34 -- the amount still OWED, and nothing for an invoice that owes
+    # nothing. See get_overdue_invoice_details.
+    money = get_money_by_invoice(db, organization_id, [inv.id for inv in rows])
     return [
         DueSoonInvoiceDetail(
             invoice_number=inv.invoice_number,
             invoice_id=inv.id,
             customer_name=inv.customer_name,
-            total=inv.total,
+            total=money[inv.id].remaining,
             currency_code=inv.currency_code,
             due_date=inv.due_date,
         )
         for inv in rows
+        if money[inv.id].remaining > 0
     ]
 
 

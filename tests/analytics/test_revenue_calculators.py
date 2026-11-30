@@ -11,7 +11,7 @@ from app.analytics.time_windows import TimeWindowKind, resolve_time_window
 from app.models import Invoice
 from app.payment_status import PaymentStatus
 from app.schemas import CurrencyCode
-from tests.factories import make_invoice, make_org_with_owner
+from tests.factories import make_invoice, make_org_with_owner, mark_invoice_paid
 
 
 def _insert_invoices_directly(db_session, organization, count: int) -> None:
@@ -86,8 +86,7 @@ class TestGetRevenueBreakdown:
         org = make_org_with_owner(db_session, email="breakdown@example.com")
         make_invoice(db_session, org.organization, org.user)
         paid = make_invoice(db_session, org.organization, org.user)
-        paid.payment_status = PaymentStatus.paid.value
-        db_session.commit()
+        mark_invoice_paid(db_session, paid)  # Phase 34: paid status lives in the ledger
 
         [breakdown] = get_revenue_breakdown(db_session, org.organization.id)
         assert breakdown.total == Decimal("200.00")

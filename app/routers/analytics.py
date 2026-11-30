@@ -105,6 +105,8 @@ def get_kpi_snapshot(
                 paid=b.paid,
                 outstanding=b.outstanding,
                 overdue=b.overdue,
+                adjustments=b.adjustments,
+                overpaid=b.overpaid,
             )
             for b in service.revenue_breakdown(resolved)
         ],

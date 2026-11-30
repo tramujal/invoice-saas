@@ -72,7 +72,8 @@ def test_recording_a_payment_returns_the_payment_and_the_money_view(client, setu
 
 def test_the_ledger_lists_every_payment_including_void_ones(client, setup):
     owner, invoice, today = setup
-    first = post_payment(client, owner, invoice, "100.00", today).json()["payment"]
+    # Ledger order is by payment date, so the two dates are distinct here.
+    first = post_payment(client, owner, invoice, "100.00", today - timedelta(days=2)).json()["payment"]
     post_payment(client, owner, invoice, "200.00", today)
     client.post(f"{pay_url(owner, invoice)}/{first['id']}/void", json={"reason": "typo"}, headers=owner.auth_headers)
 

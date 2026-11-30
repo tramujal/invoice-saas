@@ -1353,14 +1353,20 @@ class InvoiceCountsResponse(BaseModel):
 
 class RevenueBreakdownResponse(BaseModel):
     """One currency's revenue, split by effective payment status -- see
-    app.analytics.calculators.revenue.RevenueBreakdown. `paid` +
-    `outstanding` always sum back to `total`."""
+    app.analytics.calculators.revenue.RevenueBreakdown. Since the payments
+    ledger (Phase 34): `total + adjustments == paid + outstanding`, where
+    `outstanding` is what is still owed (balance due), `paid` is the part of
+    what is owed that payments cover, and `overpaid` is reported separately."""
 
     currency_code: str
     total: Decimal
     paid: Decimal
     outstanding: Decimal
     overdue: Decimal
+    # Phase 34 (additive). `total` stays the gross booked figure; these make
+    # the arithmetic explicit: total + adjustments == paid + outstanding.
+    adjustments: Decimal = Decimal("0")
+    overpaid: Decimal = Decimal("0")
 
 
 class CustomerRetentionResponse(BaseModel):

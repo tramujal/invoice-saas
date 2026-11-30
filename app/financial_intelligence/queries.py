@@ -15,12 +15,17 @@ from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from decimal import Decimal
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models import Customer, Invoice, InvoiceLineItem, Product, Quote
 from app.payment_status import PaymentStatus
 from app.services.adjustment_notes import get_adjusted_totals_by_invoice
+from app.services.payments import (
+    get_amount_paid_by_invoice,
+    get_collected_by_month,
+    get_money_by_invoice,
+)
 from app.quote_status import QuoteStatus
 
 # Same defensive ceiling app/insights/queries.py already uses for its own
@@ -49,6 +54,10 @@ class OpenInvoiceRow:
     customer_id: str | None
     customer_name: str | None
     currency_code: str
+    # What is still OWED on the invoice (the payments ledger's balance_due,
+    # Phase 34), not its face value -- the amount aging, the collections
+    # calendar and the overdue ranking all mean. Named `total` for
+    # compatibility with every consumer written before the ledger existed.
     total: Decimal
     due_date: date | None
     created_at: datetime
@@ -71,6 +80,10 @@ def get_open_invoices(db: Session, organization_id: str) -> list[OpenInvoiceRow]
         .order_by(Invoice.due_date.asc().nulls_last(), Invoice.created_at.asc())
         .limit(OPEN_INVOICE_DETAIL_LIMIT)
     ).all()
+    # Phase 34 -- what is still owed, from the ledger, in one bounded set of
+    # queries for the whole organization (never per invoice). An invoice that
+    # owes nothing (a credit note cleared it) is not an open receivable.
+    money = get_money_by_invoice(db, organization_id)
     return [
         OpenInvoiceRow(
             invoice_id=inv.id,
@@ -78,11 +91,12 @@ def get_open_invoices(db: Session, organization_id: str) -> list[OpenInvoiceRow]
             customer_id=inv.customer_id,
             customer_name=inv.customer_name,
             currency_code=inv.currency_code,
-            total=inv.total,
+            total=money[inv.id].remaining,
             due_date=inv.due_date,
             created_at=_aware(inv.created_at),
         )
         for inv in rows
+        if money[inv.id].remaining > 0
     ]
 
 
@@ -154,14 +168,18 @@ def get_customer_overdue_totals(
     customer + currency -- the base row set for "most overdue customers"
     and the at-risk heuristic in metrics.py. A single query; the caller
     sorts/limits in Python, matching get_top_customers' own convention."""
+    # Phase 34 -- the overdue amount is what is still OWED on each invoice
+    # (the ledger's balance_due), so a part-paid overdue invoice counts at its
+    # remaining balance and one that owes nothing is not an overdue invoice at
+    # all. Summed in Python from the per-invoice money view rather than in SQL,
+    # because the balance is not a column.
     rows = db.execute(
         select(
+            Invoice.id,
             Customer.id,
             Customer.name,
             Invoice.currency_code,
-            func.sum(Invoice.total),
-            func.count(Invoice.id),
-            func.min(Invoice.due_date),
+            Invoice.due_date,
         )
         .select_from(Invoice)
         .join(Customer, Customer.id == Invoice.customer_id)
@@ -171,18 +189,31 @@ def get_customer_overdue_totals(
             Invoice.due_date.is_not(None),
             Invoice.due_date < today_local,
         )
-        .group_by(Customer.id, Customer.name, Invoice.currency_code)
     ).all()
+    money = get_money_by_invoice(db, organization_id)
+
+    grouped: dict[tuple[str, str, str], dict] = {}
+    for invoice_id, customer_id, name, currency_code, due_date in rows:
+        owed = money[invoice_id].remaining
+        if owed <= 0:
+            continue
+        entry = grouped.setdefault(
+            (customer_id, name, currency_code),
+            {"total": Decimal("0"), "count": 0, "oldest": due_date},
+        )
+        entry["total"] += owed
+        entry["count"] += 1
+        entry["oldest"] = min(entry["oldest"], due_date)
     return [
         CustomerOverdueRow(
             customer_id=customer_id,
             customer_name=name,
             currency_code=currency_code,
-            overdue_total=total,
-            overdue_invoice_count=count,
-            oldest_due_date=oldest_due,
+            overdue_total=entry["total"],
+            overdue_invoice_count=entry["count"],
+            oldest_due_date=entry["oldest"],
         )
-        for customer_id, name, currency_code, total, count, oldest_due in rows
+        for (customer_id, name, currency_code), entry in grouped.items()
     ]
 
 
@@ -192,16 +223,21 @@ def get_customer_open_invoice_counts(db: Session, organization_id: str) -> dict[
     invoices" at-risk rule in metrics.py (a customer with several
     invoices outstanding at once, none of them necessarily overdue yet,
     is a distinct risk signal from "has an old overdue balance")."""
+    # Phase 34 -- "unpaid" means something is still OWED: an invoice a credit
+    # note has cleared is not an outstanding invoice for this risk rule.
     rows = db.execute(
-        select(Invoice.customer_id, func.count(Invoice.id))
-        .where(
+        select(Invoice.id, Invoice.customer_id).where(
             Invoice.organization_id == organization_id,
             Invoice.customer_id.is_not(None),
             Invoice.payment_status != PaymentStatus.paid.value,
         )
-        .group_by(Invoice.customer_id)
     ).all()
-    return {customer_id: count for customer_id, count in rows}
+    money = get_money_by_invoice(db, organization_id)
+    counts: dict[str, int] = {}
+    for invoice_id, customer_id in rows:
+        if money[invoice_id].remaining > 0:
+            counts[customer_id] = counts.get(customer_id, 0) + 1
+    return counts
 
 
 def get_payment_delay_observations(
@@ -315,20 +351,23 @@ def get_receivables_snapshot(
     past date -- a conservative historical reconstruction powering the
     Executive KPIs' "previous period" comparison for these two stock
     (point-in-time balance) metrics, which have no dedicated history
-    table. An invoice counts as outstanding-as-of `as_of` if it existed
-    by then (created_at <= as_of) and either isn't currently paid, or its
-    real paid_at is after `as_of`. A currently-paid invoice with NO
-    paid_at on file (paid before that column existed -- see
-    Invoice.paid_at's own docstring) is always treated as already paid by
-    any `as_of` date -- the safe, conservative assumption that can only
-    ever UNDER-count historical outstanding, never over-count it. See
-    docs/financial_dashboard.md's limitations section."""
+    table. An invoice that existed by then (created_at <= as_of) owes, as of
+    `as_of`, its adjusted total minus the payments dated on or before `as_of`
+    (Phase 34: the payments ledger -- a part-paid invoice owes its remaining
+    balance, not all-or-nothing). A payment with NO date (a legacy payment
+    whose date was never stored -- see Invoice.paid_at's own docstring) counts
+    as paid before any `as_of` date -- the safe, conservative assumption that
+    can only ever UNDER-count historical outstanding, never over-count it.
+    See docs/financial_dashboard.md's limitations section."""
     as_of_end = datetime.combine(as_of, datetime.max.time()).replace(tzinfo=timezone.utc)
     rows = db.execute(
-        select(Invoice.id, Invoice.currency_code, Invoice.total, Invoice.payment_status, Invoice.paid_at, Invoice.due_date).where(
+        select(Invoice.id, Invoice.currency_code, Invoice.total, Invoice.due_date).where(
             Invoice.organization_id == organization_id, Invoice.created_at <= as_of_end
         )
     ).all()
+    # Payments as of that day, from the one ledger helper. Notes and voids are
+    # applied at their CURRENT state, not reconstructed: stated limitation.
+    paid_as_of = get_amount_paid_by_invoice(db, organization_id, as_of=as_of)
     # Phase 29 -- an unpaid invoice with an issued credit note is
     # economically worth less than its face value, and a debit note makes
     # it worth more. One bounded query for the whole organization, never
@@ -342,15 +381,15 @@ def get_receivables_snapshot(
     adjustments = get_adjusted_totals_by_invoice(db, organization_id)
     outstanding: dict[str, Decimal] = {}
     overdue: dict[str, Decimal] = {}
-    for invoice_id, currency_code, total, payment_status, paid_at, due_date in rows:
-        if payment_status == PaymentStatus.paid.value:
-            if paid_at is None:
-                continue
-            if _aware(paid_at) <= as_of_end:
-                continue
-        # Never below zero: a fully credited invoice is worth nothing
-        # outstanding, never a negative receivable.
-        effective = max(Decimal("0"), Decimal(total) + adjustments.get(invoice_id, Decimal("0")))
+    for invoice_id, currency_code, total, due_date in rows:
+        # Never below zero: a fully credited or overpaid invoice is worth
+        # nothing outstanding, never a negative receivable.
+        effective = max(
+            Decimal("0"),
+            Decimal(total) + adjustments.get(invoice_id, Decimal("0")) - paid_as_of.get(invoice_id, Decimal("0")),
+        )
+        if effective <= 0:
+            continue
         outstanding[currency_code] = outstanding.get(currency_code, Decimal("0")) + effective
         if due_date is not None and due_date < as_of:
             overdue[currency_code] = overdue.get(currency_code, Decimal("0")) + effective
@@ -367,12 +406,13 @@ class MonthlyRevenueRow:
     MoM/YoY). `invoiced` is booked revenue (Invoice.total, by
     created_at's month) -- the same "revenue means booked, not collected"
     convention as app.analytics.calculators.revenue. `collected` is the
-    subset actually paid (Invoice.total, by paid_at's month, only where
-    paid_at is on file) -- an invoice created in one month and paid in a
-    later month contributes `invoiced` to the first and `collected` to
-    the second, never both to the same month, and never counted at all
-    in `collected` if it predates the paid_at column (see Invoice.paid_at's
-    own docstring)."""
+    cash actually received (Phase 34: the payments ledger -- each RECORDED
+    payment, by the month of its own paid_on date, so an invoice paid in
+    instalments contributes to each month it was paid in, a void payment
+    never counts, and an undated legacy payment is left out, exactly as such
+    invoices always were -- see Invoice.paid_at's own docstring). An invoice
+    created in one month and paid in a later month contributes `invoiced` to
+    the first and `collected` to the second."""
 
     month: str  # "YYYY-MM"
     currency_code: str
@@ -386,15 +426,15 @@ def get_monthly_revenue_series(
 ) -> list[MonthlyRevenueRow]:
     """Revenue per (currency, month) for every month in `month_starts`
     (oldest first) -- one bounded query, bucketed in Python, matching
-    get_product_monthly_revenue's identical rationale above. Fetches any
-    invoice either CREATED or PAID within the requested range, since an
-    invoice created before the range can still contribute a `collected`
-    figure to a month inside it."""
+    get_product_monthly_revenue's identical rationale above. `invoiced` comes
+    from the invoices CREATED in the range; `collected` from the payments
+    DATED in it (an invoice created before the range can still have been paid
+    inside it)."""
     range_start = month_starts[0]
     rows = db.execute(
-        select(Invoice.id, Invoice.currency_code, Invoice.created_at, Invoice.paid_at, Invoice.total).where(
+        select(Invoice.id, Invoice.currency_code, Invoice.created_at, Invoice.total).where(
             Invoice.organization_id == organization_id,
-            or_(Invoice.created_at >= range_start, Invoice.paid_at >= range_start),
+            Invoice.created_at >= range_start,
         )
     ).all()
     # Phase 29 -- `invoiced` becomes NET adjusted revenue: an issued
@@ -410,27 +450,27 @@ def get_monthly_revenue_series(
     # docs/credit_debit_notes.md.
     #
     # `collected` is deliberately NOT adjusted: it reports cash actually
-    # received, and a credit note is not a refund. The payment model
-    # cannot express one (see the payment-model limitation in the docs).
+    # received, and a credit note is not a refund (the ledger records no
+    # refunds either). It comes from the payments ledger, below.
     adjustments = get_adjusted_totals_by_invoice(db, organization_id)
 
     month_keys = [start.strftime("%Y-%m") for start in month_starts]
     invoiced: dict[tuple[str, str], Decimal] = {}
-    collected: dict[tuple[str, str], Decimal] = {}
     counts: dict[tuple[str, str], int] = {}
 
-    for invoice_id, currency_code, created_at, paid_at, total in rows:
+    for invoice_id, currency_code, created_at, total in rows:
         created_key = _aware(created_at).strftime("%Y-%m")
         if created_key in month_keys:
             key = (currency_code, created_key)
             adjusted_total = Decimal(total) + adjustments.get(invoice_id, Decimal("0"))
             invoiced[key] = invoiced.get(key, Decimal("0")) + adjusted_total
             counts[key] = counts.get(key, 0) + 1
-        if paid_at is not None:
-            paid_key = _aware(paid_at).strftime("%Y-%m")
-            if paid_key in month_keys:
-                key = (currency_code, paid_key)
-                collected[key] = collected.get(key, Decimal("0")) + total
+
+    collected = {
+        key: amount
+        for key, amount in get_collected_by_month(db, organization_id, since=range_start.date()).items()
+        if key[1] in month_keys
+    }
 
     keys = sorted(set(invoiced) | set(collected))
     return [
