@@ -41,15 +41,37 @@ pnpm-debug.log*
 .pnp.*
 
 # --- Environment / secrets ---
+# Only the *.example templates are tracked; any real .env variant is not.
 .env
 .env.local
 .env.*.local
 .env.docker
+.env.prod
+.env.production
 *.pem
+*.key
+*.p12
+*.pfx
+
+# --- Local tooling state (never shared) ---
+# .claude/launch.json (dev-server definitions) is intentionally tracked;
+# machine-specific permission lists, worktrees and caches are not.
+.claude/settings.local.json
+.claude/worktrees/
+.claude/scheduled_tasks.*
+
+# --- Runtime artefacts ---
+*.log
+*.sql
+*.sql.gz
+backups/
+.wwebjs_auth/
+.wwebjs_cache/
 
 # --- Editor / OS ---
 .vscode/
 .idea/
+.cursor/
 .DS_Store
 Thumbs.db
 *.tsbuildinfo
