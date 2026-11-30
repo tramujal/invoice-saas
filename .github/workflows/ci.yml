@@ -2,7 +2,7 @@ name: CI
 
 # Merge-blocking verification for every pull request and every push to
 # main. Deliberately independent jobs (backend, backend clean-install,
-# backend PostgreSQL race test, frontend) rather than one combined job -- a
+# backend PostgreSQL race tests, frontend) rather than one combined job -- a
 # frontend-only change shouldn't wait on backend setup and vice versa, and
 # GitHub renders each as its own required-check entry. Python comes from
 # .python-version (the first backend job still pins "3.12" literally; keep
@@ -96,7 +96,7 @@ jobs:
   # PostgreSQL and FAILS if it is skipped or does not pass, so the guarantee
   # is verified on every change instead of by hand.
   backend-postgres:
-    name: Backend (PostgreSQL race test)
+    name: Backend (PostgreSQL race tests)
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -128,12 +128,17 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements-test.txt
 
-      - name: Run the credit-note concurrency test (must not be skipped)
+      # Phase 29's credit-note race and Phase 34's payments-ledger races and
+      # migration checks. Every test in both files is PostgreSQL-only (SELECT
+      # ... FOR UPDATE is a no-op on SQLite), so a skip here means
+      # TEST_POSTGRES_URL is not reaching them and the job must FAIL, not pass
+      # quietly with nothing exercised.
+      - name: Run the PostgreSQL concurrency tests (must not be skipped)
         run: |
           set -o pipefail
-          python -m pytest tests/test_adjustment_notes_concurrency.py -v -rs 2>&1 | tee pg-test.log
+          python -m pytest tests/test_adjustment_notes_concurrency.py tests/test_payments_postgres.py -v -rs 2>&1 | tee pg-test.log
           if grep -Eq "[0-9]+ skipped" pg-test.log; then
-            echo "::error::The PostgreSQL race test was skipped -- TEST_POSTGRES_URL is not reaching it."
+            echo "::error::A PostgreSQL race test was skipped -- TEST_POSTGRES_URL is not reaching it."
             exit 1
           fi
           grep -Eq "[0-9]+ passed" pg-test.log
