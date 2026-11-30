@@ -541,6 +541,28 @@ class AdjustmentNoteCreateRequest(BaseModel):
     issue_immediately: bool = False
 
 
+# Defined here, ahead of its first user (AdjustmentNoteResponse below), because
+# Python 3.12 evaluates class-body annotations eagerly: a forward reference to
+# a class defined later in the module raised NameError at import time (only
+# Python 3.14's lazy annotations tolerated the old order). Also used by the
+# invoice and quote response schemas further down.
+class TaxGroupResponse(BaseModel):
+    """One tax-rate bucket of a document (Phase 28). `base` is the net
+    amount taxed at `rate`; `tax` is what that produced.
+
+    Deliberately reports the BASE alongside the tax, so a 0% group can be
+    rendered honestly -- "Exento: base 200, tax 0" -- rather than as a
+    line reading "tax 0.00" that looks like tax was collected and
+    happened to round to nothing.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    rate: Decimal
+    base: Decimal
+    tax: Decimal
+
+
 class AdjustmentNoteLineItemResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -684,23 +706,6 @@ class InvoiceCreateRequest(BaseModel):
     # create_invoice_record / due_date_before_issue_date), not here --
     # this schema has no access to the organization's timezone.
     due_date: date | None = None
-
-
-class TaxGroupResponse(BaseModel):
-    """One tax-rate bucket of a document (Phase 28). `base` is the net
-    amount taxed at `rate`; `tax` is what that produced.
-
-    Deliberately reports the BASE alongside the tax, so a 0% group can be
-    rendered honestly -- "Exento: base 200, tax 0" -- rather than as a
-    line reading "tax 0.00" that looks like tax was collected and
-    happened to round to nothing.
-    """
-
-    model_config = ConfigDict(from_attributes=True)
-
-    rate: Decimal
-    base: Decimal
-    tax: Decimal
 
 
 class InvoiceLineItemResponse(BaseModel):

@@ -23,7 +23,7 @@ from app.customer_validation import (
 from app.imports.types import FieldSpec, PreviewRowStatus
 from app.imports.validation import validate_row_fields
 from app.localization import get_language, t
-from app.models import Customer
+from app.models import Customer, Organization
 from app.schemas import CustomerResponse
 from app.services.plan_limits import LimitedResource, open_limit_tracker
 from app.notifications.service import emit_event
