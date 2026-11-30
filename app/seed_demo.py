@@ -54,6 +54,7 @@ from app.models import (
     NotificationPreference,
     Organization,
     OrganizationMember,
+    Payment,
     Product,
     Quote,
     Subscription,
@@ -355,6 +356,11 @@ def _seed_documents(session: Session, org: Organization, owner: User) -> dict[st
                 session, invoice, PaymentStatus.paid, actor_user_id=owner.id
             )
             invoice.paid_at = created + timedelta(days=due_days - 3)
+            # Phase 34 -- "mark paid" now records a ledger payment dated today.
+            # Back-date it with the invoice, so the demo's collected figures
+            # fall in the month each invoice was paid, not all in this one.
+            for payment in session.query(Payment).filter_by(invoice_id=invoice.id):
+                payment.paid_on = invoice.paid_at.date()
             session.commit()
         invoices[key] = invoice
 
