@@ -12,13 +12,32 @@ on:
 
 jobs:
   send-reminders:
+    # Opt-in. On a fork or a freshly public copy this job is SKIPPED, so it
+    # neither burns Actions minutes nor reports a green run that did nothing
+    # (without DATABASE_URL the reminder scripts fall back to an empty
+    # throwaway SQLite file, find zero organizations, and exit 0).
+    # To enable the daily schedule: Settings -> Secrets and variables ->
+    # Actions -> Variables -> set ENABLE_REMINDER_WORKFLOW=true, and add the
+    # DATABASE_URL / RESEND_API_KEY / EMAIL_FROM secrets (docs/deployment.md).
+    # A manual "Run workflow" always runs, and fails loudly below if the
+    # secrets are missing.
+    if: ${{ vars.ENABLE_REMINDER_WORKFLOW == 'true' || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     steps:
+      - name: Require DATABASE_URL
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::error::The DATABASE_URL secret is not set. Without it this job would run against an empty throwaway SQLite database and silently do nothing."
+            exit 1
+          fi
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version-file: .python-version
 
       - name: Install dependencies
         run: pip install -r requirements.txt

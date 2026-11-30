@@ -1,10 +1,12 @@
 name: CI
 
 # Merge-blocking verification for every pull request and every push to
-# main. Deliberately two independent jobs (backend/frontend) rather than
-# one combined job -- a frontend-only change shouldn't wait on backend
-# setup and vice versa, and GitHub renders each as its own required-check
-# entry. No deployment step here (see render.yaml for that) and no
+# main. Deliberately independent jobs (backend, backend clean-install,
+# backend PostgreSQL race test, frontend) rather than one combined job -- a
+# frontend-only change shouldn't wait on backend setup and vice versa, and
+# GitHub renders each as its own required-check entry. Python comes from
+# .python-version (the first backend job still pins "3.12" literally; keep
+# the two in step). No deployment step here (see render.yaml for that) and no
 # npm audit / pip-audit -- this repo has no documented policy for either
 # yet, so neither is wired up as a blocking gate.
 on:
@@ -45,6 +47,96 @@ jobs:
       # the suite to run. See that file's own module docstring.
       - name: Run backend test suite
         run: python -m pytest -q
+
+  # Installs ONLY requirements.txt (never requirements-test.txt) and boots the
+  # app. The backend job above installs the test requirements, which declare
+  # packages the runtime requirements once lacked (httpx) -- so a runtime
+  # dependency missing from requirements.txt stayed invisible to CI while a
+  # plain `pip install -r requirements.txt` produced an API that could not
+  # start. This job exists so that class of bug cannot regress.
+  backend-clean-install:
+    name: Backend (clean install boots)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
+
+      - name: Install runtime dependencies only
+        run: pip install -r requirements.txt
+
+      - name: Dependency consistency
+        run: pip check
+
+      - name: Import the application
+        run: python -c "import app.main"
+
+      - name: Boot the API and probe it
+        run: |
+          uvicorn app.main:app --host 127.0.0.1 --port 8000 > uvicorn.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8000/health > /dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8000/health
+          echo
+          curl -fsS http://127.0.0.1:8000/health/ready
+          echo
+          curl -fsS -o /dev/null -w "docs: %{http_code}\n" http://127.0.0.1:8000/docs
+
+      - name: Server log (on failure)
+        if: failure()
+        run: cat uvicorn.log || true
+
+  # The credit-note over-credit guarantee is SELECT ... FOR UPDATE, which is a
+  # real lock on PostgreSQL and a no-op on SQLite -- so the main backend job
+  # (SQLite) skips the race test by design. This job runs it against a real
+  # PostgreSQL and FAILS if it is skipped or does not pass, so the guarantee
+  # is verified on every change instead of by hand.
+  backend-postgres:
+    name: Backend (PostgreSQL race test)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: invoicing_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_POSTGRES_URL: postgresql+psycopg://postgres:postgres@localhost:5432/invoicing_test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
+          cache: "pip"
+          cache-dependency-path: |
+            requirements.txt
+            requirements-test.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements-test.txt
+
+      - name: Run the credit-note concurrency test (must not be skipped)
+        run: |
+          set -o pipefail
+          python -m pytest tests/test_adjustment_notes_concurrency.py -v -rs 2>&1 | tee pg-test.log
+          if grep -Eq "[0-9]+ skipped" pg-test.log; then
+            echo "::error::The PostgreSQL race test was skipped -- TEST_POSTGRES_URL is not reaching it."
+            exit 1
+          fi
+          grep -Eq "[0-9]+ passed" pg-test.log
 
   frontend:
     name: Frontend (typecheck, tests, build)
