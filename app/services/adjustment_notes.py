@@ -582,6 +582,15 @@ def _assert_within_line_ceilings(
             )
 
 
+def _resync_payment_state(db: Session, invoice: Invoice, current_user: User | None) -> None:
+    """Phase 34 hook: re-derive the invoice's stored payment status from the
+    payments ledger after a note changed what it owes. Imported lazily
+    because app.services.payments depends on this module."""
+    from app.services.payments import resync_after_note_change
+
+    resync_after_note_change(db, invoice, current_user.id if current_user is not None else None)
+
+
 def issue_adjustment_note(
     db: Session,
     note: AdjustmentNote,
@@ -610,6 +619,9 @@ def issue_adjustment_note(
         note.issue_date = get_organization_today(invoice.organization)
 
     _emit(db, note, WebhookEventType.adjustment_note_issued, current_user)
+    # Phase 34 -- the note just changed what the invoice owes; keep its stored
+    # payment status in step with the ledger (same transaction, lock held).
+    _resync_payment_state(db, invoice, current_user)
     if commit:
         db.commit()
         db.refresh(note)
@@ -625,6 +637,15 @@ def void_adjustment_note(
 
     Never deletes. Financial history is not erased in this application.
     """
+    # Phase 34 -- voiding a note changes what the invoice owes (voiding a
+    # debit note LOWERS it), so it must serialize with payments exactly like
+    # issuing does: invoice row lock first. Without it a payment checked
+    # against the old, higher balance could commit just before the void and
+    # leave the invoice overpaid. Taken before the status checks, and the note
+    # is re-read under the lock, so a concurrent void is seen.
+    invoice = _get_source_invoice_locked(db, note.organization_id, note.source_invoice_id)
+    db.refresh(note)
+
     if note.status == AdjustmentNoteStatus.void.value:
         raise NoteAlreadyVoidError(note.id)
     if note.status != AdjustmentNoteStatus.issued.value:
@@ -634,6 +655,7 @@ def void_adjustment_note(
     note.voided_at = datetime.now(timezone.utc)
 
     _emit(db, note, WebhookEventType.adjustment_note_voided, current_user)
+    _resync_payment_state(db, invoice, current_user)
     db.commit()
     db.refresh(note)
     return note

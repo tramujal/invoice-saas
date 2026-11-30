@@ -418,31 +418,24 @@ def get_invoice_in_org(db: Session, organization_id: str, invoice_reference: str
 def update_invoice_payment_status_record(
     db: Session, invoice: Invoice, new_status: PaymentStatus, actor_user_id: str | None = None
 ) -> Invoice:
-    # Phase 24 -- the one and only place invoice.paid_at is ever written.
-    # Set exactly once, the moment the status actually transitions TO
-    # paid (never overwritten by a redundant "already paid" call);
-    # cleared if a mistaken "paid" is corrected away from paid, so a
-    # stale timestamp can never survive a correction. See paid_at's own
-    # docstring in app/models.py for why a pre-existing paid invoice
-    # legitimately keeps paid_at=NULL forever if it was marked paid
-    # before this column existed.
-    if new_status == PaymentStatus.paid and invoice.payment_status != PaymentStatus.paid.value:
-        invoice.paid_at = datetime.now(timezone.utc)
-    elif new_status != PaymentStatus.paid:
-        invoice.paid_at = None
-    invoice.payment_status = new_status.value
-    emit_event(
-        db,
-        organization_id=invoice.organization_id,
-        event_type=WebhookEventType.invoice_updated,
-        object_type="invoice",
-        object_id=invoice.id,
-        payload=InvoiceResponse.model_validate(invoice).model_dump(mode="json"),
-        actor_user_id=actor_user_id,
-    )
-    db.commit()
-    db.refresh(invoice)
-    return invoice
+    """The legacy "set the payment status" action -- still the one entry
+    point API v1, the invoice PATCH and the AI assistant call.
+
+    Phase 34: payment status is no longer an independent flag, it is derived
+    from the payments ledger (app.services.payments). So "mark paid" now means
+    "record a payment for the full remaining balance", and "mark unpaid"
+    voids the payments that same toggle created. The whole mapping, and why,
+    lives in app.services.payments.apply_payment_status_change.
+
+    paid_at is written there too, and only there: it is the moment the ledger
+    first settled the invoice (the latest dated payment), cleared when a
+    payment is voided -- see Invoice.paid_at in app/models.py.
+
+    Imported lazily because app.services.payments depends on this module.
+    """
+    from app.services.payments import apply_payment_status_change
+
+    return apply_payment_status_change(db, invoice, new_status, actor_user_id=actor_user_id)
 
 
 def send_invoice_email_record(

@@ -81,6 +81,14 @@ _NOTE_PAYLOAD = {
 }
 
 
+_PAYMENT_PAYLOAD = {
+    "invoice_number": "INV-000008",
+    "amount": "600.00",
+    "currency_code": "UYU",
+    "balance_due": "400.00",
+}
+
+
 def test_every_event_type_has_a_dedicated_renderer_in_both_languages():
     payload_by_type = {
         WebhookEventType.customer_created: {"name": "Acme"},
@@ -106,6 +114,9 @@ def test_every_event_type_has_a_dedicated_renderer_in_both_languages():
         WebhookEventType.adjustment_note_issued: _NOTE_PAYLOAD,
         WebhookEventType.adjustment_note_voided: _NOTE_PAYLOAD,
         WebhookEventType.adjustment_note_sent: _NOTE_PAYLOAD,
+        # Phase 34 -- payments ledger.
+        WebhookEventType.payment_recorded: _PAYMENT_PAYLOAD,
+        WebhookEventType.payment_voided: _PAYMENT_PAYLOAD,
         WebhookEventType.organization_plan_changed: {"new_plan": {"code": "pro"}},
         WebhookEventType.financial_insight_requested: {"report_id": "x"},
         WebhookEventType.financial_insight_generated: {"report_id": "x"},

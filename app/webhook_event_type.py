@@ -57,6 +57,12 @@ class WebhookEventType(str, Enum):
     adjustment_note_voided = "adjustment_note.voided"
     adjustment_note_sent = "adjustment_note.sent"
 
+    # Phase 34 -- the payments ledger. One recorded/voided pair, raised from
+    # app.services.payments at the real transaction boundary of each change
+    # -- never inferred from invoice.updated.
+    payment_recorded = "payment.recorded"
+    payment_voided = "payment.voided"
+
     organization_plan_changed = "organization.plan_changed"
 
     # Phase 24.3 -- the AI Financial Advisor's report lifecycle. Raised

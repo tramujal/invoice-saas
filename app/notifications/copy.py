@@ -257,6 +257,26 @@ def _adjustment_note_sent(payload: dict, language: str) -> tuple[str, str]:
         ),
     )
 
+def _payment_copy(title_key: str, body_key: str, payload: dict, language: str) -> tuple[str, str]:
+    return (
+        t(language, title_key),
+        t(language, body_key).format(
+            invoice_number=_invoice_label(payload, language),
+            amount=payload.get("amount", ""),
+            currency=payload.get("currency_code", ""),
+            balance_due=payload.get("balance_due", ""),
+        ),
+    )
+
+
+def _payment_recorded(payload: dict, language: str) -> tuple[str, str]:
+    return _payment_copy("notif_payment_recorded_title", "notif_payment_recorded_body", payload, language)
+
+
+def _payment_voided(payload: dict, language: str) -> tuple[str, str]:
+    return _payment_copy("notif_payment_voided_title", "notif_payment_voided_body", payload, language)
+
+
 _RENDERERS: dict[WebhookEventType, _Renderer] = {
     WebhookEventType.customer_created: _customer_created,
     WebhookEventType.customer_updated: _customer_updated,
@@ -279,6 +299,8 @@ _RENDERERS: dict[WebhookEventType, _Renderer] = {
     WebhookEventType.adjustment_note_issued: _adjustment_note_issued,
     WebhookEventType.adjustment_note_voided: _adjustment_note_voided,
     WebhookEventType.adjustment_note_sent: _adjustment_note_sent,
+    WebhookEventType.payment_recorded: _payment_recorded,
+    WebhookEventType.payment_voided: _payment_voided,
     WebhookEventType.organization_plan_changed: _organization_plan_changed,
     WebhookEventType.financial_insight_requested: _financial_insight_requested,
     WebhookEventType.financial_insight_generated: _financial_insight_generated,
