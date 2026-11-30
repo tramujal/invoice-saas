@@ -4,6 +4,18 @@ Audit date: this document reflects the repository as audited in Phase 26.
 It is a **technical** readiness assessment, not a legal, compliance, or
 security-certification claim.
 
+> **Snapshot document (Phase 26).** Kept as written. Since then, Phases 28–29
+> added tables and columns (the schema now has 39 tables, not the 37 quoted
+> below), and the permission enum has 23 members. The deployment topology and
+> environment reference remain a useful starting point, but re-verify against
+> `render.yaml`, `.env.example` and [`deployment.md`](deployment.md) before
+> relying on a specific number. For a demo deployment see
+> [`deploy_demo.md`](deploy_demo.md). Known gaps found later (CI-job coverage that did not exist then, no
+> Alembic, no hard job timeouts) are listed in
+> [`interview_guide.md`](interview_guide.md#known-limitations-and-what-id-change).
+> The word "GO" here refers to technical deployability only; nothing in this
+> repository is a certified or fiscally valid invoicing system.
+
 **Verdict: CONDITIONAL GO.** No P0 blockers. The application is
 technically deployable; what remains is external configuration and one
 explicit cost decision (the background worker), both listed below.
@@ -215,9 +227,9 @@ Secrets: `JWT_SECRET_KEY`, `STRIPE_API_KEY`, `STRIPE_WEBHOOK_SECRET`,
 4. Deploy the frontend with `NEXT_PUBLIC_API_URL` baked in.
 5. Bootstrap the first platform admin (no UI path exists — by design):
    ```bash
-   python -m app.scripts.grant_platform_role <email> super_admin
+   python -m app.scripts.grant_platform_role <email>
    ```
-   Under Docker: `docker compose -f docker-compose.prod.yml exec backend python -m app.scripts.grant_platform_role <email> super_admin`
+   Under Docker: `docker compose -f docker-compose.prod.yml exec backend python -m app.scripts.grant_platform_role <email>`
 
 ## AFTER DEPLOY
 

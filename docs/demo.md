@@ -12,70 +12,60 @@ what you're about to show).
 
 ---
 
-## Demo organization & user
+## Demo organization and users
 
-The repo ships a minimal, idempotent seed script:
+The seed script builds a realistic Uruguayan demo organization through the
+application's own service layer (so numbering, totals, snapshots and events are
+the real ones). It is idempotent: run it as often as you like.
 
 ```bash
-python -m app.seed_demo
+python -m app.seed_demo                                # local
+docker compose exec backend python -m app.seed_demo    # Docker
 ```
 
 | | Value |
 | --- | --- |
-| Email | `demo@example.com` |
-| Password | `demo12345` |
-| Organization | "Demo Organization" |
-| Role | `member` (see note below) |
+| Owner | `demo@example.com` / `demo12345` |
+| Read-only viewer | `viewer@example.com` / `viewer12345` |
+| Organization | "Estudio Demo" (UYU, fictional RUT with a valid check digit) |
+| Plan | Pro (no payment provider needed) |
 
-**Before you present, read this:** `app/seed_demo.py` creates exactly one
-user, one organization, and one membership — no customers, products,
-invoices, or quotes, and the membership defaults to the `member` role,
-**not** `owner`. That's enough to prove the seed script is idempotent
-(safe to run repeatedly against a shared demo database) but it is *not*
-enough, on its own, to demo owner-only surfaces (Team management,
-Settings → Plan, API Keys, Webhooks, platform admin). Richer, realistic
-seed data is on the [roadmap](../README.md#roadmap) — until it lands,
-pick one of these two setups:
+The passwords above are **public defaults, for local use only**. On any hosted
+demo, set `DEMO_USER_PASSWORD` and `DEMO_VIEWER_PASSWORD` before seeding — see
+[`deploy_demo.md`](deploy_demo.md).
 
-### Option A — register a fresh account (recommended for a live demo)
+### What the seed creates
 
-Registering through the UI (`POST /auth/register`) auto-creates a brand
-new organization **with you as its owner**, giving full access to every
-surface with zero setup:
+| Data | Detail |
+| --- | --- |
+| Customers | 6 fictional Uruguayan customers with valid RUTs (S.R.L., S.A., an individual, …) |
+| Products | 5, with IVA rates 22% / 10% / exempt |
+| Quotes | 3: a draft, a sent one, and an **accepted** one ready to convert live |
+| Invoices | 10 spread over ~6 months: 5 paid, 2 overdue, 3 recent pending (one of them in USD, one being **`INV-000008`**, a mixed-IVA invoice: 22% + 10% + exempt, subtotal 25,500, tax 4,100, total 29,600) |
+| Credit note | 1 issued against `INV-000008` (5,000 + 1,100 tax = 6,100) |
+| Debit note | 1 issued against `INV-000008` (800 + 176 tax = 976) |
+| Draft credit note | 1 against `INV-000006` (inert until issued) |
 
-1. Go to `/login` → "Create account".
-2. Register with any email (doesn't need to be real — email verification
-   gates a couple of write actions, not login) and a memorable
-   organization name, e.g. "Acme Consulting".
-3. You're immediately signed in as the owner. Spend two minutes before
-   recording creating: 2–3 customers, one product, one quote (mark it
-   sent → accepted → convert to invoice), and one invoice paid directly.
-   This gives the dashboard and insights engine real numbers to show
-   instead of empty states.
+`INV-000008` therefore shows an original total of 29,600 and an **adjusted total
+of 24,476**. The seed marks its own notifications as read so the bell starts at
+zero, and opts the demo users out of e-mail so no e-mail jobs are queued.
 
-This is the path used by the script below.
+Re-running the seed does not duplicate documents (it only seeds documents into an
+organization that has none). To start over, point `DATABASE_URL` at a fresh
+database.
 
-### Option B — the seeded demo account
+### Roles you can show
 
-Use `demo@example.com` / `demo12345` when you specifically want a
-**stable, memorized, repeatable login** (e.g. pasted into a portfolio
-site as "try it yourself") rather than a fresh registration each time.
-Grant it ownership first if you need owner-only surfaces:
+- **Owner** (`demo@example.com`): every surface — team, API keys, webhooks,
+  settings, plan.
+- **Viewer** (`viewer@example.com`): read-only; write actions are refused by the
+  server, not merely hidden.
+- **Platform console** (`/admin`): the seed does **not** grant any platform role.
+  If you want to show it, grant one on a *disposable* database only (see
+  [Before you present](#before-you-present)).
 
-```bash
-python -c "
-from app.database import SessionLocal
-from app.models import OrganizationMember
-db = SessionLocal()
-m = db.query(OrganizationMember).filter_by(user_id='11111111-1111-1111-1111-111111111111').one()
-m.role = 'owner'
-db.commit()
-"
-```
-
-(This talks directly to whatever `DATABASE_URL` your shell has set — safe
-to run against a disposable local/demo database, **never** against a
-real production database with real tenants in it.)
+> The invoices and notes in the demo are application documents, **not**
+> DGI-issued CFEs. Say so when you present.
 
 ---
 
@@ -108,9 +98,16 @@ real production database with real tenants in it.)
 ## Live demo script (3–5 minutes)
 
 Timings assume you're narrating while clicking, not reading a script
-verbatim — adjust to your own pace. Everything below assumes **Option
-A** (a freshly registered owner account) with a handful of records
-already created, as described above.
+verbatim — adjust to your own pace. Everything below assumes the seeded
+owner account (`demo@example.com`) on a freshly seeded database. For a
+60-second recording focused on mixed IVA and credit notes, use
+[`demo_script.md`](demo_script.md) instead.
+
+Add this beat after **Invoices** if you have time (60–90 s): open `INV-000008`,
+point at the grouped tax summary (22% / 10% / exempt), then the **Credit & debit
+notes** section — original total 29,600, adjusted total 24,476 — and explain that
+the invoice itself is never edited; the adjusted figure is derived from issued
+notes.
 
 ### 0:00 – 0:20 · Login
 
@@ -199,9 +196,11 @@ isolation guarantees, not just the happy path."*
 
 - [ ] Confirm you're demoing against a **disposable** database — never a
       real production instance with real tenant data.
-- [ ] Seed 2–3 customers, one product, and at least one full
-      quote→invoice cycle *before* you start recording — an empty
-      dashboard undersells the insights engine.
+- [ ] Run the seed on a fresh database *before* you start recording — an empty
+      dashboard undersells the insights engine. (The seed already includes an
+      accepted quote you can convert live.)
+- [ ] On a hosted demo, set `DEMO_USER_PASSWORD` / `DEMO_VIEWER_PASSWORD`
+      before seeding; never publish the default passwords.
 - [ ] If showing the admin console, grant yourself a platform role first
       (see `app/routers/platform_admin.py` for the granting endpoint, or
       set `platform_role='super_admin'` directly on your `User` row in a

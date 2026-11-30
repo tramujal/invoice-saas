@@ -21,9 +21,9 @@ There are **two deployment paths**. Pick one; don't mix them.
 
 ## Path A — Render + Vercel + Neon
 
-Full step-by-step walkthrough: see README.md's own
-[Deployment](../README.md#deployment) section — it's not duplicated here.
-Everything below this point (environment variables, health endpoints,
+Full step-by-step walkthrough for a demo deployment:
+[`deploy_demo.md`](deploy_demo.md) (the README no longer carries a deployment
+section). Everything below this point (environment variables, health endpoints,
 security headers, monitoring, CORS, rate limiting) applies equally to
 this path.
 
@@ -230,6 +230,32 @@ explicitly as an accepted single-instance simplification with a
 described upgrade path (a Redis-backed `RateLimiterBackend`) if it's
 ever outgrown.
 
+## Scheduled reminders (GitHub Actions)
+
+Due-date and quote-expiry reminder e-mails are sent by a daily scheduled GitHub
+Actions workflow, `.github/workflows/send-invoice-reminders.yml` (Render's cron
+jobs need a paid plan). It is **opt-in**, so a fork or a freshly public copy of
+this repository doesn't run it:
+
+- The job is **skipped** unless the repository **variable**
+  `ENABLE_REMINDER_WORKFLOW` equals `true`.
+- A manual *Run workflow* (`workflow_dispatch`) always runs, so you can test it.
+- Either way, the first step **fails loudly** if the `DATABASE_URL` secret is
+  empty. (Without that guard the reminder scripts quietly fall back to an empty
+  throwaway SQLite file, find zero organizations, and exit successfully — a green
+  run that did nothing.)
+
+To enable it, in the repository's **Settings → Secrets and variables → Actions**:
+
+1. Secrets: `DATABASE_URL` (the production database), `RESEND_API_KEY`,
+   `EMAIL_FROM`.
+2. Variables: `ENABLE_REMINDER_WORKFLOW` = `true`.
+3. Run it once by hand from the **Actions** tab and read the log before relying on
+   the schedule. The cron fires once a day at 12:00 UTC.
+
+Note: GitHub pauses scheduled workflows in repositories with no activity for a
+while; a manual run (or any commit) wakes it up.
+
 ## Monitoring hooks
 
 - **`GET /health` / `GET /health/ready`** — wire these into your
@@ -308,9 +334,11 @@ Copy this into your own tracking issue/PR before a first public deploy:
       the `worker` service is part of the same `docker compose up`) —
       otherwise webhook deliveries and notification emails queue up but
       never send.
-- [ ] Scheduled reminders wired up (`.github/workflows/send-invoice-reminders.yml`'s
-      three repo secrets: `DATABASE_URL`, `RESEND_API_KEY`, `EMAIL_FROM`)
-      if you want due-date/expiry email reminders to actually fire.
+- [ ] Scheduled reminders wired up if you want due-date/expiry e-mail reminders
+      to actually fire: the three repo secrets (`DATABASE_URL`,
+      `RESEND_API_KEY`, `EMAIL_FROM`) **and** the repo variable
+      `ENABLE_REMINDER_WORKFLOW=true` — see
+      [Scheduled reminders](#scheduled-reminders-github-actions).
 - [ ] Backup path confirmed: Neon's automatic backups (Path A, nothing to
       do) or `scripts/backup_postgres.sh` actually scheduled (Path B).
 - [ ] Full test suite green (`python -m pytest -q`; `npx tsc --noEmit &&

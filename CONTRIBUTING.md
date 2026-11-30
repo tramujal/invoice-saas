@@ -26,7 +26,11 @@ npx tsc --noEmit
 npm run build
 ```
 
-All four should pass before you open a PR.
+All four should pass before you open a PR. The backend targets **Python 3.12**
+(see `.python-version`) — that is what CI and the Docker image run. Newer Pythons
+can hide import-time errors (3.14 evaluates annotations lazily), so if you
+develop on a newer one, check your change on 3.12 too; [`docs/ci.md`](docs/ci.md)
+shows how without installing it.
 
 ## Code style & conventions
 

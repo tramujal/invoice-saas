@@ -3,6 +3,23 @@
 **Date:** 2026-08-11
 **Type:** Strategic research. No code, schema, or configuration was changed.
 
+> **Snapshot document.** This analysis describes the repository and the
+> competitor's public site **as of 2026-08-11** and is kept as written. Parts of
+> its "gaps" have since been closed. Where a row below is now out of date it
+> carries a *"since implemented"* marker; the table-by-table verdicts otherwise
+> still reflect that date.
+>
+> | Gap listed here | Status now | Where |
+> |---|---|---|
+> | Per-line / mixed IVA rates (§3 "Tax handling", prerequisite 1) | **Implemented** (Phase 28) | [`taxes_and_rut.md`](taxes_and_rut.md) |
+> | Structural RUT validation (prerequisite 3) | **Implemented** (Phase 28) | [`taxes_and_rut.md`](taxes_and_rut.md) |
+> | Credit notes and debit notes (prerequisite 2) | **Implemented** as application documents (Phase 29) — *not* DGI-issued CFEs | [`credit_debit_notes.md`](credit_debit_notes.md) |
+> | CFE provider research and selection (P0 roadmap) | **Research done** (Phase 30); no integration built | [`cfe_provider_research.md`](cfe_provider_research.md) |
+> | Everything fiscal: CFE issuance, CAE, signing, DGI submission | **Still not implemented** | — |
+>
+> The UI 80 figure in §1 (~UYU 470) is also dated: DGI's 2026 cap is UYU 514 and
+> the benefit is legislated only through 31 December 2026 (see the CFE research).
+
 Everything about ZenSei here comes from their public site (fetched
 2026-08-11) and is labelled with a confidence level. Everything about
 Invoicing comes from reading this repository, not from a feature list.
@@ -92,8 +109,8 @@ Classification: **COMPLETE** (works end to end, tested), **PARTIAL**
 | Email sending | COMPLETE | Resend provider, queued via `notification.email` |
 | Invoice status | **PARTIAL** | `PaymentStatus` is exactly three values: `pending`, `paid`, `overdue` (derived) |
 | Payment tracking | **PARTIAL** | A status flag on the invoice. **No `payments` table** — no partial payments, no payment dates, no amounts received, no ledger |
-| Credit notes | **NOT IMPLEMENTED** | No model, no route, no reference in codebase |
-| Debit notes | **NOT IMPLEMENTED** | Same |
+| Credit notes | **NOT IMPLEMENTED** *(since implemented, Phase 29 — not a CFE)* | No model, no route, no reference in codebase *(at the snapshot date)* |
+| Debit notes | **NOT IMPLEMENTED** *(since implemented, Phase 29 — not a CFE)* | Same *(at the snapshot date)* |
 | Recurring invoices | **NOT IMPLEMENTED** | Grep for `recurring` finds only a forecasting seasonality comment |
 | WhatsApp sending | **SCAFFOLDED** | See below — this one matters |
 
@@ -185,8 +202,8 @@ Importance is judged for a **Uruguayan SMB**, not in the abstract.
 | Quotes | COMPLETE | Likely (not advertised) | We may lead | Medium |
 | Invoices (management) | COMPLETE | COMPLETE | None | Critical |
 | **Invoices (legally valid CFE)** | **NOT IMPLEMENTED** | COMPLETE | **Total** | **Critical** |
-| Credit notes | NOT IMPLEMENTED | COMPLETE | Total | **Critical** |
-| Debit notes | NOT IMPLEMENTED | COMPLETE | Total | High |
+| Credit notes | NOT IMPLEMENTED *(since implemented as non-fiscal documents, Phase 29)* | COMPLETE | Total *(fiscal gap remains)* | **Critical** |
+| Debit notes | NOT IMPLEMENTED *(since implemented as non-fiscal documents, Phase 29)* | COMPLETE | Total *(fiscal gap remains)* | High |
 | Recurring invoices | NOT IMPLEMENTED | Possibly ("automatización") | Likely | High |
 | PDF | COMPLETE | COMPLETE | None | Medium |
 | Email sending | COMPLETE | COMPLETE | None | High |
@@ -204,8 +221,8 @@ Importance is judged for a **Uruguayan SMB**, not in the abstract.
 | e-Ticket (101) | NOT IMPLEMENTED | COMPLETE | Total | **Critical** |
 | CAE management | NOT IMPLEMENTED | COMPLETE | Total | **Critical** |
 | Electronic signature | NOT IMPLEMENTED | COMPLETE | Total | **Critical** |
-| Tax identification (RUT) | PARTIAL (stored, normalized, not validated) | COMPLETE | Moderate | High |
-| VAT/IVA | **PARTIAL — single rate per invoice** | COMPLETE | **Large** | **Critical** |
+| Tax identification (RUT) | PARTIAL (stored, normalized, not validated) *(since implemented: check-digit validation, Phase 28)* | COMPLETE | Moderate | High |
+| VAT/IVA | **PARTIAL — single rate per invoice** *(since implemented: per-line rates, Phase 28)* | COMPLETE | **Large** *(fiscal reporting gap remains)* | **Critical** |
 | Tax reporting | NOT IMPLEMENTED | Partial (reports) | Large | High |
 | Currency handling | COMPLETE (UYU/USD/EUR) | Unknown | Possible lead | High |
 | Exchange rates | NOT IMPLEMENTED | Unknown | Unknown | High |

@@ -157,6 +157,13 @@ A real row lock on PostgreSQL; a no-op on SQLite, which serializes
 writers at the file level anyway. Same pattern the existing invoice
 numbering uses.
 
+It is not the only layer: the note number is allocated under the
+organization-row lock, and issuing a note re-reads the invoice and re-checks
+the ceiling. A request that gets past the first check is therefore made to
+wait and is rejected at issue time. The concurrency test (below) proves the
+outcome — it fails if *all* serialization is removed — but it cannot tell
+these layers apart (it still passes with only the invoice lock removed).
+
 **Verification honesty:** `tests/test_adjustment_notes_concurrency.py`
 drives two real threads through a genuine race and asserts that exactly
 one succeeds. It **skips unless `TEST_POSTGRES_URL` is set**, because on

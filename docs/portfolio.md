@@ -7,6 +7,15 @@ Every claim below points at a real file, test, or commit in this repo;
 none of it is aspirational. For the architecture itself, see
 [`docs/architecture.md`](architecture.md).
 
+> **Written before Phases 28–29.** These notes were written earlier in the
+> project's life and were not rewritten afterwards. For the later domain work
+> (per-line tax, credit/debit notes and their concurrency rule) see
+> [`interview_guide.md`](interview_guide.md), [`taxes_and_rut.md`](taxes_and_rut.md)
+> and [`credit_debit_notes.md`](credit_debit_notes.md). Test counts quoted below
+> are historical; current counts are in the [README](../README.md#tests-and-ci)
+> and CI is the source of truth. Nothing here implies the documents are
+> DGI-issued CFEs.
+
 ---
 
 ## Table of contents
@@ -219,7 +228,8 @@ explicit, recoverable 409 instead.
 
 ## Testing strategy
 
-**985 backend tests, 285 frontend tests** — but the number that matters
+**At the time this section was written: 985 backend tests and 285 frontend
+tests (historical; see the note at the top)** — but the number that matters
 more than the count is *what class of bug each layer is responsible for
 catching*:
 
@@ -345,7 +355,7 @@ after the first one:
   Alembic yet (schema grows via a small, idempotent, additive-only
   migration module instead), Stripe env vars not yet wired into the
   one-click deploy configs, no hard job-execution timeout — all called
-  out in the [README's Roadmap](../README.md#roadmap) rather than
+  out in the [README's Status and roadmap](../README.md#status-and-roadmap) rather than
   discovered by a reader the hard way.
 
 ---

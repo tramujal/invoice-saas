@@ -5,6 +5,13 @@ any future landing page — every image referenced anywhere in the docs,
 plus a few recommended extras, in one place. **No images are generated
 by this document** — it's a checklist for capturing them.
 
+> **Status.** The screenshots currently in `docs/screenshots/` were captured
+> *before* the per-line IVA and credit/debit-note work (Phases 28–29) and show
+> neither the grouped tax summary nor the notes UI. Worth retaking, on a freshly
+> seeded database (`python -m app.seed_demo`): the dashboard, the invoice list,
+> and — new — `INV-000008` (mixed-IVA invoice with its credit and debit notes).
+> The demo data is described in [`demo.md`](demo.md).
+
 Capture at the specified viewport using the browser's own device
 emulation (or a real device for the mobile shots — emulation is fine for
 everything else). Use the account/data set up per
@@ -49,7 +56,7 @@ portfolio page or case study.
 
 ## Capture checklist
 
-- [ ] Use the [demo setup](demo.md#demo-organization--user) so every
+- [ ] Use the [demo setup](demo.md#demo-organization-and-users) so every
       shot shows realistic data — no empty states except where an empty
       state genuinely *is* the point (e.g. don't fake it, but don't lead
       with it either).

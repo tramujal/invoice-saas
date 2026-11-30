@@ -371,7 +371,7 @@ message must run **synchronously, inside the inbound webhook request**,
 in the same process that holds the context — not as a background job.
 A separate job-worker process wouldn't share this in-memory dictionary.
 This is a deliberate, documented trade-off, not an oversight — see
-["Background jobs"](#background-jobs) below for what *is* genuinely
+["Event, audit, and background jobs"](#event-audit-and-background-jobs) below for what *is* genuinely
 handled by the job queue.
 
 Context never bypasses confirmation — it can carry forward *which*

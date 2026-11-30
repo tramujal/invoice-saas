@@ -237,7 +237,7 @@ They share no code, no enum, no dependency, and no database table.
 flowchart TB
     subgraph Org["Organization RBAC — app/permissions.py"]
         direction LR
-        Roles["owner · admin · member · viewer"] --> Perm["Permission enum<br/>(22 fine-grained values)"]
+        Roles["owner · admin · member · viewer"] --> Perm["Permission enum<br/>(23 fine-grained values)"]
         Perm --> Map["ROLE_PERMISSIONS map<br/>(one source of truth)"]
     end
     subgraph Platform["Platform RBAC — app/platform_permissions.py"]
