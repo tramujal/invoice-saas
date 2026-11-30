@@ -416,12 +416,12 @@ hidden; they're what I would raise myself.
   count. The example files' comments now say how each is consumed (shell export,
   Docker Compose substitution, a host dashboard); adding dotenv loading was
   deliberately left out because it changes runtime configuration.
-- **An empty `JWT_SECRET_KEY` is not treated as unset.** The startup check only
-  compares against the development default, so `JWT_SECRET_KEY=` (what an unedited
-  `.env.example` contains) boots — even with `ENVIRONMENT=production` — and then
-  every login fails with a 500 because PyJWT refuses an empty key. A
-  misconfiguration trap, not a forgeable-token hole; fix with `.strip() or default`
-  plus the production check.
+- **`JWT_SECRET_KEY` is checked for presence, not strength.** An empty or
+  whitespace-only value used to boot silently, even under
+  `ENVIRONMENT=production` (and then fail every login with a 500, since PyJWT
+  refuses an empty key); it now counts as unset and production refuses to start
+  (found and fixed 2026-11-30). A short or guessable non-empty secret is still
+  accepted — there is no minimum-length check.
 - **Open registration is the default.** Sign-up can be disabled with a
   database-backed platform setting (operator console, `/admin/settings`); it now
   gates both `/auth/register` and Google account creation (a Google sign-in bypass

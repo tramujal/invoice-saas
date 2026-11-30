@@ -74,7 +74,7 @@ that list here — it will drift. The variables most relevant to a
 | Variable | Required in production? | Effect if missing |
 |---|---|---|
 | `DATABASE_URL` | Yes | App fails to start (no fallback in a real deployment) |
-| `JWT_SECRET_KEY` | Yes | **Hard startup failure** (`app/security.py`) when `ENVIRONMENT=production` |
+| `JWT_SECRET_KEY` | Yes | **Hard startup failure** (`app/security.py`) when `ENVIRONMENT=production`. Unset, empty (`JWT_SECRET_KEY=`), whitespace-only and the development default all count as missing. A real value is used exactly as written. Outside production the development default is used with a warning. |
 | `ENVIRONMENT=production` | Yes | Without it, the JWT/AI_MODEL production-only guards never activate |
 | `CORS_ALLOWED_ORIGINS` | Yes (practically) | Falls back to `localhost` origins with a **logged warning** — the real frontend can't call the API until this is set |
 | `TRUSTED_PROXY_HOPS` | Yes, if behind any reverse proxy | Defaults to `0` (trust nothing) — rate limiting keys on the proxy's own IP instead of each real client's, weakening it |
@@ -309,7 +309,10 @@ Copy this into your own tracking issue/PR before a first public deploy:
 
 - [ ] `JWT_SECRET_KEY` set to a real, freshly generated secret (never the
       dev default) — verified by the app's own hard startup failure if
-      you forget, under `ENVIRONMENT=production`.
+      you forget (or leave it empty/whitespace), under
+      `ENVIRONMENT=production`. The app does not check the secret's length or
+      strength, so generate it as the checklist says
+      (`python -c "import secrets; print(secrets.token_urlsafe(48))"`).
 - [ ] `DATABASE_URL` points at the real production database.
 - [ ] `CORS_ALLOWED_ORIGINS` set to the real frontend URL(s) — check the
       startup logs for the "CORS_ALLOWED_ORIGINS is not set" warning;

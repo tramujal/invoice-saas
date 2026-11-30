@@ -46,7 +46,7 @@ service only.
    | Variable | Value for the demo |
    | --- | --- |
    | `DATABASE_URL` | The Neon connection string from step 1. |
-   | `JWT_SECRET_KEY` | A fresh random secret: `python -c "import secrets; print(secrets.token_urlsafe(48))"`. With `ENVIRONMENT=production` the app refuses to start without one. |
+   | `JWT_SECRET_KEY` | A fresh random secret: `python -c "import secrets; print(secrets.token_urlsafe(48))"`. With `ENVIRONMENT=production` the app refuses to start without one (an empty or whitespace-only value counts as missing). |
    | `CORS_ALLOWED_ORIGINS` | Your Vercel origin, e.g. `https://your-demo.vercel.app` (no trailing slash). Set it after step 3 and redeploy. |
    | `FRONTEND_BASE_URL` | The same Vercel origin. Every e-mailed link and the public quote link are built from it. |
    | `PYTHON_VERSION` | Not set by `render.yaml`. The repository targets **Python 3.12** (`.python-version`, `Dockerfile`, CI) and has only been tested on 3.12 and 3.14. If your Render service doesn't end up on 3.12, add `PYTHON_VERSION` with a full `3.12.x` version. *Unverified: no Render deploy was run for this document.* |

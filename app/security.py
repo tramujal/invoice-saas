@@ -11,23 +11,49 @@ _INSECURE_DEV_SECRET = "dev-only-insecure-secret-change-me"
 
 ENVIRONMENT = os.environ.get("ENVIRONMENT", "development").strip().lower()
 
-JWT_SECRET_KEY = os.environ.get("JWT_SECRET_KEY", _INSECURE_DEV_SECRET)
+def resolve_jwt_secret(raw: str | None, environment: str) -> str:
+    """Returns the HMAC key to sign access tokens with, or fails closed.
+
+    `raw` is the value of the JWT_SECRET_KEY environment variable (None when
+    it is not set at all). An EMPTY or whitespace-only value is treated
+    exactly like an unset one: `JWT_SECRET_KEY=` is what an unedited
+    .env.example contains, and previously it was accepted as a real (empty)
+    secret -- the app booted, even under ENVIRONMENT=production, and then
+    every login failed with a 500 because PyJWT refuses an empty key.
+
+    * production: an unset, empty, whitespace-only or development-default
+      value is a startup error.
+    * anything else: the documented insecure development default is used,
+      with a warning, so local development and the test suite need no
+      configuration.
+
+    A real value is returned exactly as given. It is deliberately NOT
+    stripped: that would silently change the signing key of an existing
+    deployment and invalidate every issued token.
+    """
+    unset = raw is None or not raw.strip()
+    if unset or raw == _INSECURE_DEV_SECRET:
+        if environment == "production":
+            raise RuntimeError(
+                "JWT_SECRET_KEY must be set to a real, non-empty secret when "
+                "ENVIRONMENT=production (it is missing, empty or whitespace-only, "
+                "or still the development default). Generate one with: "
+                'python -c "import secrets; print(secrets.token_urlsafe(48))"'
+            )
+        warnings.warn(
+            "JWT_SECRET_KEY is not set (or is empty); using an insecure default. "
+            "Set the JWT_SECRET_KEY environment variable before deploying.",
+            stacklevel=2,
+        )
+        return _INSECURE_DEV_SECRET
+    return raw
+
+
+JWT_SECRET_KEY = resolve_jwt_secret(os.environ.get("JWT_SECRET_KEY"), ENVIRONMENT)
 JWT_ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = int(
     os.environ.get("ACCESS_TOKEN_EXPIRE_MINUTES", str(60 * 24))
 )
-
-if JWT_SECRET_KEY == _INSECURE_DEV_SECRET:
-    if ENVIRONMENT == "production":
-        raise RuntimeError(
-            "JWT_SECRET_KEY must be set when ENVIRONMENT=production. Generate "
-            'one with: python -c "import secrets; print(secrets.token_urlsafe(48))"'
-        )
-    warnings.warn(
-        "JWT_SECRET_KEY is not set; using an insecure default. "
-        "Set the JWT_SECRET_KEY environment variable before deploying.",
-        stacklevel=2,
-    )
 
 
 PASSWORD_MIN_LENGTH = 8
