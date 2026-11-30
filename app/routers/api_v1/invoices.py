@@ -20,6 +20,8 @@ from app.currency import CurrencyRequiredError, ProductCurrencyMismatchError
 from app.database import get_db
 from app.models import Invoice
 from app.payment_status import PaymentStatus
+from app.routers.invoice_payments import raise_payment_http_error
+from app.services.payments import PaymentError, error_language_for
 from app.routers.api_v1._common import AUTH_RESPONSES, NOT_FOUND_RESPONSE, PLAN_LIMIT_RESPONSE
 from app.schemas import (
     InvoiceCreateRequest,
@@ -169,4 +171,11 @@ def update_invoice_payment_status(
     context: ApiKeyContext = Depends(require_api_key_permission(ApiKeyPermission.invoices_write)),
 ) -> Invoice:
     invoice = _invoice_or_404(db, context.organization_id, invoice_id)
-    return update_invoice_payment_status_record(db, invoice, body.payment_status)
+    try:
+        return update_invoice_payment_status_record(db, invoice, body.payment_status)
+    except PaymentError as exc:
+        # The one change to this contract (Phase 34), and additive: marking an
+        # invoice unpaid when payments were recorded by hand answers 409
+        # (code "payments_exist") instead of silently erasing them.
+        db.rollback()
+        raise_payment_http_error(exc, error_language_for(db, context.organization_id))

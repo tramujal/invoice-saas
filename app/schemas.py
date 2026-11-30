@@ -25,6 +25,9 @@ from app.membership_role import InvitationRole, MembershipRole
 from app.organization_status import OrganizationStatus
 from app.adjustment_note_status import AdjustmentNoteStatus
 from app.adjustment_note_type import AdjustmentNoteType
+from app.payment_method import PaymentMethod
+from app.payment_record_status import PaymentRecordStatus
+from app.payment_source import PaymentSource
 from app.payment_status import PaymentStatus
 from app.platform_permissions import PlatformRole
 from app.product_type import ProductType
@@ -784,6 +787,95 @@ class InvoicePaymentStatusUpdate(BaseModel):
     # it, but the frontend's PaymentStatusSelect no longer offers it, and
     # nothing server-side relies on it ever being submitted this way.
     payment_status: PaymentStatus
+
+
+# --- Phase 34: payments ledger -------------------------------------------
+#
+# Deliberately NOT added to InvoiceResponse / InvoiceSummaryResponse: those
+# are shared with the public /api/v1 surface, and nothing in them became
+# wrong (total stays the original, payment_status stays correct), so v1
+# is untouched. The money view is exposed by the payments endpoints instead.
+
+
+class PaymentCreateRequest(BaseModel):
+    """organization_id, invoice_id and currency are NEVER accepted from the
+    client except as a check: the payment takes them from the invoice, which
+    is what makes a cross-tenant or wrong-currency payment impossible rather
+    than merely rejected. `currency_code`, when sent, is only compared with
+    the invoice's own (there is no FX).
+
+    `amount` and `paid_on` are validated by the service, not here, so every
+    rejection comes back in the one {code, message} shape (EN/ES) instead of
+    a generic validation error list."""
+
+    amount: Decimal
+    paid_on: date | None = None
+    method: PaymentMethod = PaymentMethod.other
+    reference: str = Field(default="", max_length=255)
+    notes: str = Field(default="", max_length=1000)
+    currency_code: CurrencyCode | None = None
+
+
+class PaymentVoidRequest(BaseModel):
+    reason: str = Field(default="", max_length=1000)
+
+
+class PaymentResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    invoice_id: str
+    amount: Decimal
+    currency_code: str
+    # NULL only for a payment backfilled from an invoice that was marked paid
+    # before any payment date was ever stored.
+    paid_on: date | None
+    method: PaymentMethod
+    reference: str
+    notes: str
+    status: PaymentRecordStatus
+    source: PaymentSource
+    voided_at: datetime | None
+    void_reason: str
+    created_by_user_id: str | None
+    voided_by_user_id: str | None
+    created_at: datetime
+
+
+class InvoiceMoneyResponse(BaseModel):
+    """The money view of one invoice, in the invoice's own currency.
+
+        adjusted_total = original_total + issued debit notes - issued credit notes
+        balance_due    = adjusted_total - amount_paid        (signed)
+
+    balance_due is NEGATIVE when the customer has paid more than is now owed
+    (for example a credit note issued after full payment); `overpaid` says so
+    explicitly. There are no refunds: this only reports the position."""
+
+    invoice_id: str
+    currency_code: str
+    original_total: Decimal
+    adjusted_total: Decimal
+    amount_paid: Decimal
+    balance_due: Decimal
+    overpaid: bool
+    recorded_payment_count: int
+
+
+class PaymentLedgerResponse(BaseModel):
+    """Every payment on one invoice, void ones included (history is never
+    hidden), plus the resulting money view."""
+
+    payments: list[PaymentResponse]
+    money: InvoiceMoneyResponse
+
+
+class PaymentActionResponse(BaseModel):
+    """One payment that was just recorded or voided, and the money view that
+    results from it."""
+
+    payment: PaymentResponse
+    money: InvoiceMoneyResponse
 
 
 class SendInvoiceEmailResponse(BaseModel):

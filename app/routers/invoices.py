@@ -14,6 +14,8 @@ from app.invoice_pdf import render_invoice_pdf
 from app.models import Customer, Invoice, Organization, User
 from app.org_time import get_organization_today
 from app.payment_status import PaymentStatus
+from app.routers.invoice_payments import raise_payment_http_error
+from app.services.payments import PaymentError, error_language_for
 from app.permissions import Permission
 from app.rate_limit import (
     SEND_INVOICE_EMAIL_RULES,
@@ -306,9 +308,15 @@ def update_invoice_payment_status(
 ) -> Invoice:
     require_permission(current_user, organization_id, Permission.invoice_edit, db)
     invoice = _invoice_in_org(db, organization_id, invoice_id)
-    return update_invoice_payment_status_record(
-        db, invoice, body.payment_status, actor_user_id=current_user.id
-    )
+    try:
+        return update_invoice_payment_status_record(
+            db, invoice, body.payment_status, actor_user_id=current_user.id
+        )
+    except PaymentError as exc:
+        # Phase 34: "mark unpaid" refuses (409) rather than void payments
+        # somebody recorded by hand; a rejected record is rolled back whole.
+        db.rollback()
+        raise_payment_http_error(exc, error_language_for(db, organization_id))
 
 
 @router.post("", response_model=InvoiceResponse, status_code=status.HTTP_201_CREATED)

@@ -40,6 +40,7 @@ from app.rate_limit import (
 )
 from app.schemas import AssistantActionCancelResponse, AssistantActionConfirmResponse
 from app.services.plan_limits import PlanLimitExceededError
+from app.services.payments import PaymentError, error_language_for
 
 ASSISTANT_ACTION_CONFIRM_RULES = (RateLimitRule(limit=20, window_seconds=3600),)
 
@@ -214,6 +215,17 @@ def confirm_action(
         action.failure_code = "plan_limit_reached"
         db.commit()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=exc.to_error_detail())
+    except PaymentError as exc:
+        # Phase 34: e.g. "mark unpaid" refused because payments were recorded
+        # by hand. A clear 409 in the organization's language, not a 500.
+        db.rollback()
+        action.status = AssistantActionStatus.failed.value
+        action.failure_code = exc.code
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=exc.to_error_detail(error_language_for(db, organization_id)),
+        )
 
     action.status = AssistantActionStatus.executed.value
     action.executed_at = datetime.now(timezone.utc)
