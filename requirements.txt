@@ -9,5 +9,13 @@ psycopg[binary]>=3.1.0
 requests>=2.31.0
 openpyxl>=3.1.0
 python-multipart>=0.0.9
-google-genai>=1.0.0
+# google-genai 3.x replaced its core "httpx" dependency with "httpx2"; the 2.x
+# line still requires httpx. app/ai/gemini_provider.py catches httpx's own
+# exception types (httpx.TimeoutException / httpx.HTTPError) raised by the
+# google-genai HTTP layer, so it must run against a release that actually uses
+# httpx. Hence the <3 cap. Lift it only after porting that module.
+google-genai>=1.0.0,<3
+# Imported directly by app/ai/gemini_provider.py, so declared here rather than
+# relied on transitively (it used to arrive via google-genai).
+httpx>=0.28.1,<1.0
 tzdata>=2024.1
