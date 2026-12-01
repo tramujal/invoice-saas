@@ -6,6 +6,11 @@ import { useCallback, useEffect, useState } from "react";
 
 import { InvoiceAdjustmentsPanel } from "@/components/notes/InvoiceAdjustmentsPanel";
 import { PaymentStatusBadge } from "@/components/invoices/PaymentStatusBadge";
+import { InvoiceMoneySummary } from "@/components/payments/InvoiceMoneySummary";
+import { InvoicePaymentsPanel } from "@/components/payments/InvoicePaymentsPanel";
+import { PaymentStateBadge } from "@/components/payments/PaymentStateBadge";
+import { RecordPaymentDialog } from "@/components/payments/RecordPaymentDialog";
+import { VoidPaymentDialog } from "@/components/payments/VoidPaymentDialog";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PageContainer } from "@/components/ui/PageContainer";
@@ -23,6 +28,8 @@ import type {
   InvoiceCreditability,
   InvoiceCreatedResponse,
   InvoiceLineItemResponse,
+  Payment,
+  PaymentLedger,
   TaxGroup,
 } from "@/lib/types";
 
@@ -62,11 +69,33 @@ export default function InvoiceDetailPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
 
+  // Phase 34 -- the payments ledger. Loaded on its own, with its own
+  // loading/error state, so a ledger failure never blanks the invoice.
+  const [ledger, setLedger] = useState<PaymentLedger | null>(null);
+  const [ledgerLoading, setLedgerLoading] = useState(true);
+  const [ledgerError, setLedgerError] = useState<string | null>(null);
+  const [recordOpen, setRecordOpen] = useState(false);
+  const [voidTarget, setVoidTarget] = useState<Payment | null>(null);
+
   const permissions = getOrganizationPermissions();
   const canCreateNotes = hasPermission({ permissions }, "invoice.create");
+  // Recording and voiding payments edits the invoice's money position.
+  const canManagePayments = hasPermission({ permissions }, "invoice.edit");
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const loadLedger = useCallback(async () => {
+    setLedgerLoading(true);
+    setLedgerError(null);
+    try {
+      setLedger(await apiFetch<PaymentLedger>(orgPath(`invoices/${invoiceId}/payments`)));
+    } catch {
+      setLedgerError(t("payments.loadError"));
+    } finally {
+      setLedgerLoading(false);
+    }
+  }, [invoiceId]); // eslint-disable-line react-hooks/exhaustive-deps -- t() is not memoized
+
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     setLoadError(null);
     try {
       // Three independent reads, issued together: the page is useless
@@ -89,8 +118,18 @@ export default function InvoiceDetailPage() {
   }, [invoiceId]); // eslint-disable-line react-hooks/exhaustive-deps -- t() is not memoized; including it re-triggers the fetch on every render
 
   useEffect(() => {
-    if (invoiceId) void load();
-  }, [invoiceId, load]);
+    if (invoiceId) {
+      void load();
+      void loadLedger();
+    }
+  }, [invoiceId, load, loadLedger]);
+
+  /** After a payment is recorded or voided: re-read everything that depends
+   * on it (the ledger, and the invoice whose derived status can change)
+   * without flashing the page back to a skeleton. */
+  async function refreshAfterPaymentChange() {
+    await Promise.all([load(true), loadLedger()]);
+  }
 
   async function downloadPdf() {
     if (!invoice || downloading) return;
@@ -159,7 +198,15 @@ export default function InvoiceDetailPage() {
               {t("invoices.colStatus")}
             </dt>
             <dd className="mt-1">
-              <PaymentStatusBadge status={invoice.effective_payment_status} />
+              {ledger ? (
+                <PaymentStateBadge
+                  effectivePaymentStatus={invoice.effective_payment_status}
+                  amountPaid={ledger.money.amount_paid}
+                  balanceDue={ledger.money.balance_due}
+                />
+              ) : (
+                <PaymentStatusBadge status={invoice.effective_payment_status} />
+              )}
             </dd>
           </div>
           <div>
@@ -178,6 +225,18 @@ export default function InvoiceDetailPage() {
           </div>
         </dl>
       </section>
+
+      {ledger ? <InvoiceMoneySummary money={ledger.money} summary={creditability?.summary ?? null} /> : null}
+
+      <InvoicePaymentsPanel
+        ledger={ledger}
+        loading={ledgerLoading && !ledger}
+        error={ledgerError}
+        canManage={canManagePayments}
+        onRetry={() => void loadLedger()}
+        onRecord={() => setRecordOpen(true)}
+        onVoid={setVoidTarget}
+      />
 
       <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
         <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">
@@ -269,7 +328,35 @@ export default function InvoiceDetailPage() {
         summary={creditability?.summary ?? null}
         notes={notes}
         canCreate={canCreateNotes}
+        showSummary={!ledger}
       />
+
+      {recordOpen && ledger ? (
+        <RecordPaymentDialog
+          invoiceId={invoice.id}
+          invoiceNumber={invoice.invoice_number}
+          currencyCode={currency}
+          balanceDue={ledger.money.balance_due}
+          onClose={() => setRecordOpen(false)}
+          onStale={() => void refreshAfterPaymentChange()}
+          onRecorded={() => {
+            setRecordOpen(false);
+            void refreshAfterPaymentChange();
+          }}
+        />
+      ) : null}
+
+      {voidTarget ? (
+        <VoidPaymentDialog
+          payment={voidTarget}
+          onClose={() => setVoidTarget(null)}
+          onStale={() => void refreshAfterPaymentChange()}
+          onVoided={() => {
+            setVoidTarget(null);
+            void refreshAfterPaymentChange();
+          }}
+        />
+      ) : null}
     </PageContainer>
   );
 }

@@ -6,6 +6,7 @@ import type {
   AdjustmentNote,
   InvoiceCreatedResponse,
   InvoiceCreditability,
+  PaymentLedger,
 } from "@/lib/types";
 import { renderWithProviders, screen, waitFor } from "@/tests/test-utils";
 
@@ -148,17 +149,38 @@ const LINKED_NOTE: AdjustmentNote = {
   tax_groups: [],
 };
 
+/** An unpaid ledger consistent with the given adjustments (Phase 34). */
+function emptyLedger(creditability: InvoiceCreditability): PaymentLedger {
+  const { summary } = creditability;
+  return {
+    payments: [],
+    money: {
+      invoice_id: "invoice-1",
+      currency_code: summary.currency_code,
+      original_total: summary.original_total,
+      adjusted_total: summary.adjusted_total,
+      amount_paid: "0.00",
+      balance_due: summary.adjusted_total,
+      overpaid: false,
+      recorded_payment_count: 0,
+    },
+  };
+}
+
 function mockRoutes({
   invoice = SINGLE_RATE_INVOICE,
   creditability = NO_ADJUSTMENTS,
   notes = [] as AdjustmentNote[],
+  ledger = emptyLedger(creditability),
 }: {
   invoice?: InvoiceCreatedResponse;
   creditability?: InvoiceCreditability;
   notes?: AdjustmentNote[];
+  ledger?: PaymentLedger;
 } = {}) {
   apiFetchMock.mockImplementation((path: string) => {
     const p = String(path);
+    if (p.includes("/payments")) return Promise.resolve(ledger);
     if (p.includes("/creditability")) return Promise.resolve(creditability);
     if (p.includes("/adjustment-notes")) return Promise.resolve(notes);
     if (p.includes("/invoices/")) return Promise.resolve(invoice);
@@ -219,8 +241,10 @@ describe("invoice detail page", () => {
 
     // Original total (from the invoice itself) stays 122.00.
     expect(screen.getAllByText(/122[.,]00/).length).toBeGreaterThan(0);
-    // Adjusted total (82.00) is shown as a distinct, separate figure.
-    expect(screen.getByText(/82[.,]00/)).toBeInTheDocument();
+    // Adjusted total (82.00) is shown as a distinct, separate figure. (It also
+    // equals the balance due on an unpaid invoice, so look for the labelled row.)
+    await waitFor(() => expect(screen.getByText("Adjusted total")).toBeInTheDocument());
+    expect(screen.getByText("Adjusted total").parentElement).toHaveTextContent(/82[.,]00/);
   });
 
   it("lists linked adjustment notes, each navigable to its own detail page", async () => {

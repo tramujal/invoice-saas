@@ -26,11 +26,16 @@ export function InvoiceAdjustmentsPanel({
   summary,
   notes,
   canCreate,
+  showSummary = true,
 }: {
   invoiceId: string;
   summary: InvoiceAdjustmentSummary | null;
   notes: AdjustmentNote[];
   canCreate: boolean;
+  /** Phase 34: the invoice page now has one money summary that already shows
+   * original / credits / debits / adjusted, so it passes false to avoid
+   * repeating those figures here. */
+  showSummary?: boolean;
 }) {
   const { t } = useTranslation();
   if (!summary) return null;
@@ -60,7 +65,14 @@ export function InvoiceAdjustmentsPanel({
         ) : null}
       </div>
 
-      {hasAdjustments ? (
+      {hasAdjustments && !showSummary ? (
+        <p className="mt-4 text-xs text-slate-500">
+          {t("notes.remainingCreditable")}:{" "}
+          {formatCurrency(Number(summary.remaining_creditable), currency)}
+        </p>
+      ) : null}
+
+      {hasAdjustments && showSummary ? (
         <dl className="mt-4 w-full space-y-2 rounded-xl bg-slate-50 p-4 text-sm sm:max-w-md">
           <div className="flex justify-between gap-4">
             <dt className="text-slate-600">{t("notes.originalTotal")}</dt>
