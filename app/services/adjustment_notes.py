@@ -31,7 +31,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.adjustment_note_status import AdjustmentNoteStatus
@@ -236,9 +236,19 @@ def get_invoice_adjustments(db: Session, invoice: Invoice) -> InvoiceAdjustments
 
 
 def get_adjusted_totals_by_invoice(
-    db: Session, organization_id: str, invoice_ids: list[str] | None = None
+    db: Session,
+    organization_id: str,
+    invoice_ids: list[str] | None = None,
+    *,
+    as_of: date | None = None,
 ) -> dict[str, Decimal]:
     """Net signed adjustment per invoice, as ONE bounded query.
+
+    `as_of` (Phase 35, receivables reports) counts only notes issued on or
+    before that date (by their own issue_date). It replays the CURRENT state:
+    a note that is void or draft today never counts, even for a past date it
+    would have been in force (stated limitation, see docs/receivables_reports.md).
+    Left out, it is exactly the query it always was.
 
     This is what analytics and receivables use: never a per-invoice call
     in a loop, and never their own note arithmetic. Invoices with no
@@ -257,6 +267,8 @@ def get_adjusted_totals_by_invoice(
         )
         .group_by(AdjustmentNote.source_invoice_id, AdjustmentNote.note_type)
     )
+    if as_of is not None:
+        query = query.where(or_(AdjustmentNote.issue_date.is_(None), AdjustmentNote.issue_date <= as_of))
     if invoice_ids is not None:
         if not invoice_ids:
             return {}

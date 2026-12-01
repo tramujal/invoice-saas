@@ -283,12 +283,22 @@ def get_amount_paid_by_invoice(
 
 
 def get_money_by_invoice(
-    db: Session, organization_id: str, invoice_ids: list[str] | None = None
+    db: Session,
+    organization_id: str,
+    invoice_ids: list[str] | None = None,
+    *,
+    as_of: date | None = None,
 ) -> dict[str, InvoiceMoney]:
     """The money view of many invoices as a handful of bounded queries.
 
     Same numbers as get_invoice_money, computed in batch from the same two
     helpers (issued-note adjustments and recorded payments).
+
+    `as_of` (Phase 35) gives the position on a past date: notes issued and
+    payments dated on or before it, from the same two helpers. It replays the
+    CURRENT ledger by business date; voids and drafts are never reconstructed
+    (see get_amount_paid_by_invoice and docs/receivables_reports.md). With
+    `as_of=None` this is the live view, unchanged.
     """
     query = select(Invoice.id, Invoice.currency_code, Invoice.total).where(
         Invoice.organization_id == organization_id
@@ -299,8 +309,8 @@ def get_money_by_invoice(
         query = query.where(Invoice.id.in_(invoice_ids))
     rows = db.execute(query).all()
 
-    adjustments = get_adjusted_totals_by_invoice(db, organization_id, invoice_ids)
-    paid = get_amount_paid_by_invoice(db, organization_id, invoice_ids)
+    adjustments = get_adjusted_totals_by_invoice(db, organization_id, invoice_ids, as_of=as_of)
+    paid = get_amount_paid_by_invoice(db, organization_id, invoice_ids, as_of=as_of)
     counts_query = (
         select(Payment.invoice_id, func.count(Payment.id))
         .where(
@@ -309,6 +319,8 @@ def get_money_by_invoice(
         )
         .group_by(Payment.invoice_id)
     )
+    if as_of is not None:
+        counts_query = counts_query.where(or_(Payment.paid_on.is_(None), Payment.paid_on <= as_of))
     if invoice_ids is not None:
         counts_query = counts_query.where(Payment.invoice_id.in_(invoice_ids))
     counts = dict(db.execute(counts_query).all())
