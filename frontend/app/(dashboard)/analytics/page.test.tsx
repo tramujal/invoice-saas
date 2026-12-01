@@ -154,6 +154,13 @@ describe("AnalyticsPage", () => {
     expect(screen.getByText("4.2 days")).toBeInTheDocument();
   });
 
+  it("links to the receivables aging report from its header (Phase 35)", async () => {
+    mockApiResponses(makeSnapshot(), makeTrendSnapshot());
+    renderWithProviders(<AnalyticsPage />);
+    await waitFor(() => expect(screen.getByText("Total invoices")).toBeInTheDocument());
+    expect(screen.getByRole("link", { name: "Receivables aging" })).toHaveAttribute("href", "/analytics/receivables");
+  });
+
   it("reads the initial window from the URL and refetches when the selector changes", async () => {
     currentSearch = "window=last_7_days";
     mockApiResponses(makeSnapshot(), makeTrendSnapshot());

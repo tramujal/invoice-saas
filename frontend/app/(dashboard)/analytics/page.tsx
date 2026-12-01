@@ -13,6 +13,7 @@ import { RevenueBreakdownSection } from "@/components/analytics/RevenueBreakdown
 import { TimeWindowSelector } from "@/components/analytics/TimeWindowSelector";
 import { CurrencySelector } from "@/components/dashboard/CurrencySelector";
 import { PaymentStatusBreakdown } from "@/components/dashboard/PaymentStatusBreakdown";
+import { ButtonLink } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PageContainer } from "@/components/ui/PageContainer";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -239,7 +240,16 @@ function AnalyticsPageContent() {
             <path d="M8 17v-3" />
           </svg>
         }
-        actions={capabilityDenied ? undefined : <TimeWindowSelector value={window_} onChange={handleWindowChange} />}
+        actions={
+          capabilityDenied ? undefined : (
+            <>
+              <ButtonLink href="/analytics/receivables" variant="secondary" size="sm">
+                {t("receivables.link")}
+              </ButtonLink>
+              <TimeWindowSelector value={window_} onChange={handleWindowChange} />
+            </>
+          )
+        }
       />
 
       {capabilityDenied ? (
