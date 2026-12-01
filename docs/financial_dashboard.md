@@ -84,8 +84,8 @@ indicators already use).
 | KPI | Formula | Previous-period comparison |
 | --- | --- | --- |
 | Revenue this month | `SUM(Invoice.total)` for invoices **created** this calendar month | vs. the same figure for the previous month |
-| Collected this month | `SUM(Invoice.total)` for invoices **paid** (`paid_at`) this calendar month | vs. the same figure for the previous month |
-| Outstanding receivables | `SUM(Invoice.total)` for every currently-unpaid invoice | vs. a conservative reconstruction of what was outstanding as of the end of the previous month (see [Limitations](#limitations)) |
+| Collected this month | `SUM(Payment.amount)` for **recorded** payments whose `paid_on` is in this calendar month (the payments ledger, Phase 34) | vs. the same figure for the previous month |
+| Outstanding receivables | `SUM(balance_due)` (floored at zero) over invoices that still owe something: adjusted total minus recorded payments | vs. a conservative reconstruction of what was outstanding as of the end of the previous month (see [Limitations](#limitations)) |
 | Overdue receivables | Outstanding, further filtered to `due_date < today` | same reconstruction as above |
 | Expected collections (next 30 days) | Sum of the [cash calendar](#cash-calendar-cashflow-calendar)'s known amounts inside the next 30 days | **None** — a forward-looking projection has no "previous" instance of itself |
 | Average invoice value | Revenue this month ÷ invoice count this month | vs. the previous month |
@@ -178,15 +178,16 @@ of how many currencies the organization uses.
   regardless of payment status — the same convention every other revenue
   figure in this app already uses (see `app.product_analytics`'s own note
   on this).
-- "Collected" is based on `Invoice.paid_at`, a column this phase adds
-  (`app.services.invoices.update_invoice_payment_status_record` sets it
-  exactly once, the moment `payment_status` transitions to `paid`, and
-  clears it if a mistaken "paid" is corrected away). **An invoice marked
-  paid before this column existed has `paid_at = NULL` permanently** — it
-  contributes to "outstanding"/"revenue" figures normally, but can never
-  contribute to a "collected"/payment-delay figure, since this app
-  genuinely has no record of when it was paid. This is an honest gap, not
-  a guess.
+- "Collected" comes from the payments ledger (Phase 34, see
+  [`payments.md`](payments.md)): each **recorded** payment lands in the month
+  of its own `paid_on`, so a part-paid invoice contributes to each month it was
+  paid in and a void payment never counts. (Before Phase 34 it was the whole
+  `Invoice.total` in the month of `paid_at`; for migrated history the figures
+  are unchanged.) **An invoice marked paid before `paid_at` existed has a
+  legacy payment with `paid_on = NULL` permanently** — it counts toward
+  "outstanding"/"revenue" normally, but can never contribute to a dated
+  "collected"/payment-delay figure, since this app genuinely has no record of
+  when it was paid. This is an honest gap, not a guess.
 - Archived/deleted records are excluded the same way every other
   analytics query in this app already excludes them (no separate handling
   needed here).
@@ -197,12 +198,12 @@ of how many currencies the organization uses.
   "Outstanding"/"overdue receivables" have no dedicated history table —
   there's no record of what the *actual* balance was on a past date. The
   previous-period comparison for these two KPIs is reconstructed
-  conservatively: an invoice counts as outstanding-as-of a past date if it
-  existed by then and either isn't currently paid, or its real `paid_at`
-  is after that date. A currently-paid invoice with **no** `paid_at` on
-  file (paid before that column existed) is always treated as *already*
-  paid by any past date — the safe assumption that can only ever
-  under-count historical outstanding, never over-count it. See
+  conservatively: an invoice that existed by a past date owes, as of that
+  date, its adjusted total minus the recorded payments dated on or before it
+  (Phase 34; notes and voids are applied at their *current* state). A payment
+  with **no** date (a legacy payment whose date was never stored) is always
+  treated as paid before any past date — the safe assumption that can only
+  ever under-count historical outstanding, never over-count it. See
   `queries.get_receivables_snapshot`'s own docstring.
 - **No AI tool exists to create customers/products** — unrelated to this
   phase directly, but relevant context: the pre-existing AI Business

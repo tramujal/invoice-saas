@@ -309,30 +309,35 @@ costs nothing.
 
 ---
 
-## 12. Payment model interaction — stated limitations
+## 12. Payment model interaction
 
-This application has **no payment ledger**: no `payments` table, no
-partial payments, no amounts received. An invoice has a three-state
-`payment_status` and a nullable `paid_at`.
+> **Updated in Phase 34.** This section used to state that the application had
+> no payment ledger and that an exact remaining balance was unknowable. A
+> payments ledger now exists: see [`payments.md`](payments.md), which is the
+> reference. This section keeps only how notes and payments combine.
 
-Therefore, honestly:
+```
+adjusted_total = original_total - issued credits + issued debits     (this document, §11)
+balance_due    = adjusted_total - amount_paid                         (payments.md; signed)
+```
 
-| Quantity | Available? |
+| Situation | Result |
 |---|---|
-| Original invoice total | Yes — `Invoice.total` |
-| Adjusted invoice total | Yes — computed |
-| Payment status | Yes — coarse, three states |
-| **Exact remaining balance owed** | **No** |
+| Credit note issued on a part-paid invoice | `balance_due` falls by the credit |
+| Debit note issued | `balance_due` rises by the debit |
+| Credit note issued **after** full payment | **Not blocked.** `balance_due` goes negative: the customer is overpaid, reported as a signed number and a flag |
+| Draft or void notes | inert, as everywhere |
 
-A credit note reduces what is *economically owed*. It does **not** record
-a refund, and it cannot mark an invoice partly paid, because the data
-model cannot express partial payment. An invoice credited to zero still
-reads as `pending` unless someone marks it paid.
+A credit note is still **not a refund**. It reduces what is economically owed;
+nothing refunds or applies the customer credit that a negative balance
+represents (no refunds, allocation or auto-adjustment exist). An invoice
+credited to zero with no payment owes nothing but is not labelled `paid`: it was
+settled by credit, not by a payment.
 
-Receivables therefore report the **adjusted economic value of unpaid
-invoices**, which is a real improvement over face value, but is not the
-same as a true outstanding balance. That gap closes only when a payment
-ledger exists — deliberately out of scope here.
+Issuing or voiding a note re-derives the invoice's stored `payment_status` from
+the ledger inside the same transaction (a debit note after full payment reopens
+the invoice; a credit note that clears a part-paid one settles it). Neither
+change touches this document's validation, ceilings or lock layers.
 
 ---
 
@@ -345,8 +350,8 @@ meaning what its name says.
 |---|---|---|
 | `get_revenue_by_currency` (analytics) | **Yes** | "Revenue" should mean what was actually earned. |
 | Monthly revenue series `invoiced` | **Yes** | Forecasting input; see date semantics below. |
-| Monthly revenue series `collected` | **No** | Reports cash received. A credit note is not a refund. |
-| Receivables snapshot (outstanding + overdue) | **Yes**, floored at zero | A fully credited invoice is worth nothing outstanding, never negative. |
+| Monthly revenue series `collected` | **No** | Reports cash received (since Phase 34, recorded payments by `paid_on`). A credit note is not a refund. |
+| Receivables: snapshot, outstanding, overdue, pending total (Phase 34) | **Yes**, and net of payments: `balance_due`, floored at zero | A fully credited or overpaid invoice is worth nothing outstanding, never negative. |
 | Customer revenue (`get_customer_revenue_all`) | **No** | Answers "how much has this customer been billed" — the gross question concentration analysis asks. Netting corrections in would change the metric's meaning without changing its name. |
 
 Every adjusted site draws from the same
@@ -657,8 +662,7 @@ filter controls yet. Does not affect correctness of what is recorded.
 ## 23. Deferred
 
 **To a future phase:** public `/api/v1` exposure; standalone notes with
-no source invoice; a payment ledger (the prerequisite for a true
-outstanding balance); as-of historical reconstruction of adjustments in
+no source invoice; ~~a payment ledger~~ (done in Phase 34, see [`payments.md`](payments.md)); as-of historical reconstruction of adjustments in
 receivables; IVA/tax reporting built on the tax-group data these notes
 already preserve; adjustment-note event/resource types in the tenant
 Audit Log's filter dropdowns (see §22).

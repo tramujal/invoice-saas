@@ -24,6 +24,7 @@ the main [README](../README.md).
 - [Event pipeline](#event-pipeline)
 - [Notifications](#notifications)
 - [Audit](#audit)
+- [Payments ledger](#payments-ledger)
 - [Background jobs](#background-jobs)
 - [Webhooks](#webhooks)
 - [Platform dashboard](#platform-dashboard)
@@ -453,6 +454,38 @@ governance rule anticipated: a fourth consumer added *inside*
 `emit_event`'s fan-out, reusing the same `WebhookEventType` catalog and
 the same JSON payload the webhook channel already builds — see
 [`docs/audit_timeline.md`](audit_timeline.md).
+
+---
+
+## Payments ledger
+
+Phase 34. An invoice has many `Payment` rows (`app/models.py`); the invoice's
+paid/owed position is **computed**, in one place, `app/services/payments.py`:
+
+```
+adjusted_total = original total + issued debit notes - issued credit notes   (Phase 29)
+amount_paid    = sum of RECORDED payments
+balance_due    = adjusted_total - amount_paid                                 (signed)
+```
+
+`Invoice.total` is never mutated. The stored `payment_status` stays (API v1 and
+SQL filters depend on it) and is derived from the ledger by one function
+(`paid` ⇔ `amount_paid > 0 and balance_due <= 0`); the old "mark paid / unpaid"
+action now records or voids payments.
+
+It follows the architecture's existing rules rather than adding new ones:
+**tenant isolation** (every lookup takes the organization id; another tenant's
+payment is a 404), the **single event path** (`payment.recorded` and
+`payment.voided` go through `emit_event`, so audit, notification, e-mail and
+webhooks follow from the one call), **RBAC reuse** (read is `invoice.read`;
+record and void are `invoice.edit`), and the **row-lock pattern** from the
+credit notes: the invoice row lock is taken first and the balance is re-checked
+after it, in the same transaction. Recording a payment, voiding one, marking
+paid/unpaid, and issuing or voiding a note all serialize on that one lock.
+
+It is a bookkeeping ledger, not a payment processor. Full reference, including
+what the PostgreSQL concurrency tests do and do not prove:
+[`payments.md`](payments.md).
 
 ---
 

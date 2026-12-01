@@ -9,7 +9,7 @@ has a documented policy in this repo yet, so neither is wired up as a gate.
 | --- | --- |
 | **Backend (pytest)** | The full backend suite on SQLite, with `requirements-test.txt` installed. |
 | **Backend (clean install boots)** | `pip install -r requirements.txt` **alone** (never the test requirements) produces an application that imports, passes `pip check`, boots under `uvicorn`, and answers `/health`, `/health/ready` and `/docs`. Exists because a runtime dependency missing from `requirements.txt` was once invisible to CI (the test requirements declared it) while a plain install produced an API that could not start. |
-| **Backend (PostgreSQL race test)** | The credit-note over-credit concurrency test (`tests/test_adjustment_notes_concurrency.py`) against a real PostgreSQL 16 service container. `SELECT … FOR UPDATE` is a no-op on SQLite, so the SQLite job skips this test by design; this job **fails if it is skipped** or doesn't pass. |
+| **Backend (PostgreSQL race tests)** | The credit-note over-credit concurrency test (`tests/test_adjustment_notes_concurrency.py`) and the payments-ledger tests (`tests/test_payments_postgres.py`: simultaneous payments, a payment racing a note void, and the migration/backfill on PostgreSQL) against a real PostgreSQL 16 service container. `SELECT … FOR UPDATE` is a no-op on SQLite, so the SQLite job skips them by design; this job **fails if any is skipped** or doesn't pass. |
 | **Frontend** | `tsc --noEmit`, Vitest, and the production build. |
 
 It does not run the WhatsApp bridge tests (`whatsapp-bridge/`, run them with
@@ -66,7 +66,7 @@ uvicorn app.main:app --port 8000 &     # then: curl http://127.0.0.1:8000/health
 ```bash
 docker run -d --name pg -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=invoicing_test -p 5432:5432 postgres:16
 TEST_POSTGRES_URL=postgresql+psycopg://postgres:postgres@localhost:5432/invoicing_test \
-  python -m pytest tests/test_adjustment_notes_concurrency.py -v -rs
+  python -m pytest tests/test_adjustment_notes_concurrency.py tests/test_payments_postgres.py -v -rs
 ```
 
 Without `TEST_POSTGRES_URL` that test reports *skipped* — fine locally, a CI

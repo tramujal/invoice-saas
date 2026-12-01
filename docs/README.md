@@ -23,6 +23,7 @@ the top pointing to what has changed since, instead of being silently rewritten.
 | Document | What it is |
 | --- | --- |
 | [`taxes_and_rut.md`](taxes_and_rut.md) | Phase 28: per-line tax rates, grouped rounding rule, mixed-IVA presentation, migration/backfill, Uruguayan RUT validation. |
+| [`payments.md`](payments.md) | Phase 34: the payments ledger (backend). Model, formulas, status derivation, mark paid/unpaid compatibility, legacy backfill, API, events, concurrency guarantee and what its tests prove. Begins with the "not a payment processor" warning. |
 | [`credit_debit_notes.md`](credit_debit_notes.md) | Phases 29: credit and debit notes — domain model, over-credit ceiling and concurrency, lifecycle, analytics semantics, frontend, PDFs, email. Begins with the "not a CFE" warning. |
 | [`customer_duplicate_detection.md`](customer_duplicate_detection.md) | Tiered duplicate detection for customers (create, edit, import). |
 

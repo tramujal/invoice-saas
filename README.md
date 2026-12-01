@@ -48,6 +48,9 @@ plainly:
   partial or full, with over-credit protection that holds under concurrency and
   an "original vs adjusted" total that never mutates the invoice.
   See [`docs/credit_debit_notes.md`](docs/credit_debit_notes.md).
+- **Payments ledger** (backend only so far) — partial payments, void and
+  re-record, and a true balance due that respects notes. A bookkeeping ledger,
+  not a payment processor. See [`docs/payments.md`](docs/payments.md).
 - **Teams and permissions** — four roles, 23 fine-grained permissions, invitations.
 - **Integrations** — scoped API keys, a versioned public REST API
   (`/api/v1/…`), HMAC-signed outbound webhooks with retries.
@@ -186,29 +189,26 @@ npx tsc --noEmit && npm run build    # typecheck + production build
 cd whatsapp-bridge && npm test       # experimental bridge (not part of CI)
 ```
 
-At the time of writing (2026-11-30): backend 1,338 passed (1 PostgreSQL-only
-test skipped on SQLite), frontend 409 passed, WhatsApp bridge 23 passed. These
-numbers drift; CI is the source of truth. CI
-([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs four jobs: the
-backend suite on SQLite, a clean-install job (`requirements.txt` alone must boot
-the API), a PostgreSQL job that runs the credit-note race test and fails if it is
-skipped, and the frontend (typecheck, tests, build). It does not run the bridge
-tests or dependency audits — see [`docs/ci.md`](docs/ci.md). The workflow
-definitions were exercised step by step locally; they have not yet run on GitHub
-Actions.
+At the time of writing (2026-12-01): backend 1,527 passed with PostgreSQL attached
+(6 PostgreSQL-only tests skip on SQLite), frontend 411, bridge 23. These numbers drift; CI is the source of truth.
+CI ([`ci.yml`](.github/workflows/ci.yml)) runs four jobs: the backend on SQLite,
+a clean-install boot check (`requirements.txt` alone), a PostgreSQL job for the
+concurrency tests (it fails if any is skipped), and the frontend. No bridge tests
+or dependency audits ([`docs/ci.md`](docs/ci.md)); the workflows were exercised
+locally but have not yet run on GitHub Actions.
 
 ## Status and roadmap
 
 | Area | State |
 | --- | --- |
 | Invoices, quotes, customers, products, PDFs, e-mail | Done |
-| Per-line IVA, RUT validation, credit and debit notes (Phases 28–29) | Done — **not** DGI-issued |
+| Per-line IVA, RUT validation, credit/debit notes, payments ledger (Phases 28–29, 34) | Done — notes **not** DGI-issued; ledger is backend-only, no UI yet |
 | Teams/RBAC, API keys, webhooks, jobs, audit, notifications, platform console | Done |
 | Billing (Stripe), AI assistant, forecasting, AI advisor, Google sign-in | Done, optional, off by default |
 | WhatsApp assistant | **Experimental**, unofficial, disabled by default |
 | Fiscal e-invoicing (CFE) via a DGI-habilitated provider | **Future** — research only, no code |
 | Alembic migrations (today: small idempotent startup migrations) | Planned |
-| Payment ledger (partial payments), Mercado Pago, recurring invoices | Not started |
+| Mercado Pago, recurring invoices | Not started |
 | `STRIPE_PRICE_ID__*` in the deploy manifests; hard job timeouts; dependency audits in CI | Known gaps |
 
 The honest limitations I know about are listed in
@@ -220,7 +220,7 @@ All documents are indexed with one-line descriptions in
 [`docs/README.md`](docs/README.md). Good starting points:
 [architecture](docs/architecture.md) · [engineering notes](docs/portfolio.md) ·
 [taxes and RUT](docs/taxes_and_rut.md) · [credit/debit notes](docs/credit_debit_notes.md) ·
-[CFE provider research](docs/cfe_provider_research.md) ·
+[payments ledger](docs/payments.md) · [CFE provider research](docs/cfe_provider_research.md) ·
 [security strategy](docs/portfolio.md#security-strategy) ·
 [deploying a demo](docs/deploy_demo.md).
 

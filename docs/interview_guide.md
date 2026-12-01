@@ -433,8 +433,9 @@ hidden; they're what I would raise myself.
 **Data and migrations**
 - **No Alembic.** Schema changes are small idempotent startup migrations. That
   works for a demo; real production needs reversible, reviewed migrations.
-- **No payment ledger.** A payment status is set on an invoice; partial payments
-  and payment history aren't modelled.
+- **The payments ledger has no frontend yet** (Phase 34, pass 1 is backend only),
+  records no refunds, applies no customer credit, and is a bookkeeping ledger, not
+  a processor. See [`payments.md`](payments.md).
 - **The customer RUT isn't snapshotted** on documents (see §7).
 
 **Security**
@@ -471,5 +472,5 @@ hidden; they're what I would raise myself.
 - **Screenshots predate Phases 28–29**; the README says so.
 
 **What I'd do next, in order:** (1) confirm the new CI jobs are green on GitHub Actions;
-(2) Alembic; (3) a payment ledger; (4) the CFE adapter behind a provider
+(2) Alembic; (3) the payments UI (Phase 34, pass 2); (4) the CFE adapter behind a provider
 interface, starting with the accountant questions listed in the research doc.
