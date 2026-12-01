@@ -6,11 +6,25 @@ plus a few recommended extras, in one place. **No images are generated
 by this document** — it's a checklist for capturing them.
 
 > **Status.** The screenshots currently in `docs/screenshots/` were captured
-> *before* the per-line IVA and credit/debit-note work (Phases 28–29) and show
-> neither the grouped tax summary nor the notes UI. Worth retaking, on a freshly
-> seeded database (`python -m app.seed_demo`): the dashboard, the invoice list,
-> and — new — `INV-000008` (mixed-IVA invoice with its credit and debit notes).
-> The demo data is described in [`demo.md`](demo.md).
+> *before* the per-line IVA, credit/debit-note and payments work (Phases 28–29
+> and 34). On a freshly seeded database (`python -m app.seed_demo`), retake the
+> ones marked **stale** below and add the **new** ones. The demo data is
+> described in [`demo.md`](demo.md).
+>
+> | File | State after Phase 34 | Why |
+> | --- | --- | --- |
+> | `dashboard-overview.png` | **Stale** (also the README hero) | The revenue breakdown has new Adjustments and Overpaid columns and a footnote; the figures come from the new seed. |
+> | `invoices-list.png` | **Stale** | New derived badges (Partially paid, Overpaid, ...), the amount-due line under the total, a link on the invoice number, and no inline status dropdown. |
+> | `whatsapp-share.png` | **Check, probably stale** | The row actions menu gained "View invoice" and "Record payment". |
+> | `dashboard-mobile.png` | **Check** | Only if it shows the revenue breakdown. |
+> | `quotes-list.png`, `public-quote-page.png`, `team-permissions.png`, `ai-assistant-propose-confirm.png` | Still valid | Not touched by this phase. |
+> | `invoice-detail-payments.png` | **New** | `INV-000008`: the Payment summary (original 29,600, credits, debit, adjusted 24,476, paid, balance due 14,476) and the ledger. The key image for this phase. |
+> | `record-payment-dialog.png` | **New** | The dialog with the amount prefilled and "Pay remaining balance". |
+> | `invoice-overpaid.png` | **New** | `INV-000005`: "Overpaid by 2,440" with the no-refunds note. |
+>
+> A short GIF is also worth recording: open `INV-000008`, record the remaining
+> balance (badge goes to *Paid*), then void it (the balance returns). Script in
+> [`demo_script.md`](demo_script.md).
 
 Capture at the specified viewport using the browser's own device
 emulation (or a real device for the mobile shots — emulation is fine for
@@ -22,7 +36,7 @@ Save as PNG, into `docs/screenshots/`, using the exact filename listed
 | File | Page | Viewport | Purpose |
 | --- | --- | --- | --- |
 | `dashboard-overview.png` | `/dashboard` | 1440×900 (desktop) | The README's hero image — KPI cards, revenue chart, and at least one AI-narrated insight visible. This is the single image most people will see first; make it count. |
-| `invoices-list.png` | `/invoices` | 1440×900 | The invoice table with a mix of paid/pending/overdue statuses visible, plus the filter toolbar. |
+| `invoices-list.png` | `/invoices` | 1440×900 | The invoice table with a mix of statuses visible (Paid, Partially paid, Overdue, Overpaid, Unpaid) and the amount-due line on a part-paid row, plus the filter toolbar. |
 | `quotes-list.png` | `/quotes` | 1440×900 | The quote table showing several lifecycle statuses (draft, sent, accepted, expired) at once — the whole point is visually proving the lifecycle exists. |
 | `public-quote-page.png` | `/quotes/public/{token}` (open in a private window, **not logged in**) | 1024×768 or mobile — whichever renders cleaner | The no-login customer-facing accept/reject page. Capture *before* clicking accept/reject, with both buttons visible. |
 | `team-permissions.png` | `/settings/team` | 1440×900 | The member list with at least two different roles visible (e.g. owner + member), and ideally the role-change dropdown open to show the constrained options. |

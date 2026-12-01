@@ -1,4 +1,4 @@
-# Payments ledger (Phase 34, pass 1: backend)
+# Payments ledger (Phase 34)
 
 > **This is a bookkeeping ledger. It is not a payment processor and it is not
 > bank reconciliation.** It records money the business *says* it received. It
@@ -6,10 +6,11 @@
 > matches nothing against a bank statement. A recorded payment is only as true
 > as the person who recorded it.
 >
-> **Pass 1 is backend only**: model, migration, API, events, analytics,
-> reminders and tests. There is no frontend for it yet, the invoice PDF does
-> not show payments, and the public `/api/v1` has no payments endpoints. See
-> [What Pass 2 must cover](#what-pass-2-must-cover).
+> **Two passes.** Pass 1 was the backend: model, migration, API, events,
+> analytics, reminders. Pass 2 is the interface: invoice detail, invoice list,
+> audit log, dashboard columns, demo data (see [The interface](#the-interface)).
+> The invoice PDF does not show payments, and the public `/api/v1` has no
+> payments endpoints. See [What is still open](#what-is-still-open).
 
 Before this phase an invoice had a three-state flag (`pending` / `paid` /
 `overdue`) and a nullable `paid_at`. It could not express a partial payment, an
@@ -169,7 +170,16 @@ is an invoice edit, not a new capability.
 Responses carry the payment(s) and `money`: `original_total`, `adjusted_total`,
 `amount_paid`, `balance_due` (signed), `overpaid`, `recorded_payment_count`.
 Ledger order is by `paid_on` (undated first), then recorded time, then id, so it
-is deterministic.
+is deterministic. Each payment also carries `created_by_email` and
+`voided_by_email` (resolved for the whole ledger in one lookup, `null` for a
+migrated payment), added in pass 2 so the list can say who recorded it.
+
+Two more additive, internal-only changes came with the interface. The internal
+invoice **list** (`GET /invoices`) now returns `adjusted_total`, `amount_paid`,
+`balance_due` and `overpaid` on every row, computed for the page's invoices in
+one batch (a list-only subclass of the shared summary, so one request per row is
+never needed). **The public `/api/v1` list and invoice responses gained nothing**;
+a test pins that.
 
 Errors are `{code, message}` with the message in the **organization's language**
 (EN or ES); the `code` never changes:
@@ -302,6 +312,145 @@ one.)
 race. The tests run against the project's PostgreSQL, not through a connection
 pooler. And the CI job was exercised locally; it has not run on GitHub Actions.
 
+## The interface
+
+Everything below reads the numbers the backend already returned. The browser
+computes no money; the one derived thing it shows is a label, described next.
+
+### Statuses shown (the stored status is unchanged)
+
+The stored `payment_status` stays `pending` / `paid` (+ the derived `overdue`).
+What a user sees is derived in `frontend/lib/payment-state.ts` from
+`effective_payment_status`, `amount_paid` and `balance_due`, in whole cents:
+
+| Shown | When |
+| --- | --- |
+| **Overpaid** | `balance_due < 0` (wins over everything) |
+| **Paid** | something was paid and `balance_due == 0` |
+| **Settled by credit** | `balance_due == 0` and nothing was paid (credit notes covered it) |
+| **Overdue** | something is still owed and the invoice is past its due date, even if part-paid |
+| **Partially paid** | some paid, the rest owed and not yet due |
+| **Unpaid** | nothing paid, money owed, not overdue |
+
+A partly paid invoice that is past due shows **Overdue**, not "Partially paid":
+overdue is the more urgent fact, and the amount paid is on the line below.
+
+### Invoice detail
+
+- **Payment summary**: Original total, Credit notes (−), Debit notes (+),
+  Adjusted total, Paid, Balance due. The credit, debit and adjusted rows appear
+  only when there are issued notes. A negative balance reads **"Overpaid by X"**
+  with a line saying the app issues no refunds. `Invoice.total` is shown
+  unchanged as "Original total".
+- **Payments**: date, method, reference, notes, amount, status and who recorded
+  each, oldest first. A voided payment stays in the list, struck through and
+  faded, with who voided it and why, and has no action. Empty, loading and
+  error-with-retry states; a ledger failure never blanks the invoice.
+- **Record payment** (button only if you can edit invoices *and* something is
+  owed): amount starts as the **remaining balance**; **Pay remaining balance**
+  restores it after you type something else. Date defaults to, and is capped
+  at, **today in the organization's timezone** (the same day the backend uses),
+  method (cash, bank transfer, card, other), reference, notes. A comma is
+  accepted as the decimal separator; thousands separators are not guessed at.
+- **Void payment**: a reason is required in the interface (the API allows an
+  empty one). The amount returns to the balance; the payment stays in the ledger.
+- **Viewers** see the ledger and the summary but no Record or Void button, with a
+  line saying why. The server enforces it too (403), not just the missing button.
+
+### Client checks are a convenience, the backend decides
+
+The dialog blocks the obvious mistakes instantly: empty, not a plain number,
+more than two decimals, not positive, more than the balance it last saw, a
+future date. None of that replaces the server: the backend re-validates under a
+row lock. When it refuses (someone else paid first, wrong currency, a future
+date, permissions) the dialog renders the refusal from its structured error
+code in the interface language, with the real figures (`payment_exceeds_balance`
+shows the current balance), and re-reads the invoice so the balance on screen is
+current. Every code in the [API table](#api) has an EN and an ES string; a test
+fails if one is missing, and unknown codes fall back to the backend's own message.
+
+### Invoice list
+
+A small second line under the total, only when it adds information: "X due"
+when part is paid or notes changed what is owed, or "Overpaid by X". An untouched
+unpaid or a settled invoice shows nothing extra. No column was added, so the
+full-width layout is unchanged. The status column is the derived badge. The
+invoice number now links to the detail page (before, it was reachable only from a
+note), and the row menu gains **View invoice** and, where something is owed and
+you can edit, **Record payment** (the same dialog, prefilled with that row's
+balance).
+
+### "Mark paid" and "mark unpaid" in the interface
+
+The inline Pending/Paid dropdown on list rows is **gone**: it wrote the stored
+status directly, which the ledger now owns, so keeping it would have been a
+misleading control.
+
+| It used to be | Now |
+| --- | --- |
+| mark paid | **Record payment** for the remaining balance (the dialog's default, or **Pay remaining balance**) |
+| mark unpaid | **Void** the payment in the ledger, with a reason |
+
+The API's own `PATCH payment_status` behaviour, including the `409
+payments_exist` refusal when hand-recorded payments exist, is unchanged and
+covered by the backend tests; nothing in the interface sends it any more.
+
+### Other surfaces
+
+- **Audit log**: `payment.recorded` and `payment.voided` in the Event filter,
+  labelled in EN and ES; `payment` in the Resource filter.
+- **Notification bell**: shows the backend's localized title and body. The two
+  payment events are covered in both languages by the backend tests and a
+  frontend render test.
+- **Dashboard revenue breakdown**: **Adjustments** and **Overpaid** columns and a
+  footnote stating the identity (`total + adjustments = paid + outstanding`;
+  overpaid is money received beyond what is now owed).
+- **Webhook labels** for the two events in both languages.
+
+### Responsive behaviour
+
+Checked in a browser at 320, 390, 768, 1024, 1440 and 1920 px on the detail page
+(summary and payments list), the void dialog, the record dialog and the invoice
+list: no page-level horizontal overflow at any of them. On narrow screens the
+payment rows wrap into stacked lines, the dialog scrolls inside itself when the
+phone is short, badges and the Record button do not wrap, and the list table
+scrolls inside its own wrapper as it already did. At 1920 px the list table
+fills its full-width container (1,630 px) without scrolling.
+
+### Live verification
+
+On a fresh seed (SQLite, a scratch database, the dev servers started from the
+tree): partial payment, then payment of the remaining balance (*Paid*); void a
+payment and the balance came back; an over-payment was blocked in the dialog, and
+the **backend** refused the same over-payment (409), a future date, a wrong
+currency, a zero amount and a missing date with the ledger unchanged; a payment
+made by "a colleague" mid-dialog produced the backend's over-balance message with
+the new balance; a credit note after full payment showed **Overpaid**; reloads kept
+everything; the audit log and the bell showed the events; the viewer saw a
+read-only ledger and was refused (403) when calling the API directly; English and
+Spanish were checked.
+
+Not done through the browser: the final payment and the credit note in the
+overpaid step were made through the API (their dialogs and the note form were
+exercised separately). `Invoice.total`, subtotal, tax, line items and due date
+were identical before and after. The invoice **PDF code was not touched** in
+this phase; the PDF's page content differed in exactly one place, its status
+line, "Pendiente" → "Pagada", because the invoice's stored status really
+changed. The PDF does not show payments, the balance, or "overpaid".
+
+Defects this pass found that the unit tests had not: initial focus never landed
+in the dialogs (they rendered one effect too late), and a subtitle that still
+promised inline status editing. Both are fixed and the first has regression tests.
+
+### Demo data
+
+The seed gives the demo every state, using the existing invoices: `INV-000008`
+(original 29,600, credits 6,100, debit 976, adjusted 24,476) is part-paid with a
+10,000 transfer, so 14,476 is due; `INV-000004` is paid through two dated
+payments; `INV-000005` was paid in full and then credited, so it is overpaid by
+2,440; `INV-000006` and `-07` are unpaid and overdue. Figures and the dashboard
+breakdown are in [`demo.md`](demo.md).
+
 ## Known limitations
 
 - **No refunds.** A credit note after payment produces a negative balance
@@ -323,13 +472,24 @@ pooler. And the CI job was exercised locally; it has not run on GitHub Actions.
 - **Free text** (`reference`, `notes`, `void_reason`) is stored and shown but not
   validated or searched.
 - **Undated legacy payments** stay out of dated figures (see above).
+- **No "partially paid" filter on the invoice list.** The list filters by the
+  stored status; a partially-paid filter needs a backend filter on the ledger, so
+  it was not added.
+- **Money formatting follows the browser's locale** (existing behaviour of the
+  shared formatter), so the same amount can group thousands in one view and not in
+  another (for example `UYU 29.600,00` and `UYU 6100,00` in Spanish).
+- **Interface and server differ slightly on one point on purpose**: the dialog
+  insists on a void reason; the API accepts an empty one.
 
-## What Pass 2 must cover
+## What is still open
 
-Frontend: record-payment and void dialogs on the invoice detail, the ledger
-list, a balance-due / paid / overpaid display, the amount-due on the invoice
-list, localized EN/ES strings for every error code above, and the audit-log
-filter entries for `payment.recorded` / `payment.voided`. Plus the dashboard
-labels for the breakdown's new `adjustments` and `overpaid` fields, the demo
-seed with part-paid and overpaid invoices, refreshed screenshots, and a decision
-on whether API v1 should expose payments (it deliberately does not yet).
+- **Screenshots** are stale: see [`screenshots.md`](screenshots.md) for which to retake.
+- **A partially-paid list filter** (backend work), as above.
+- **API v1 payments endpoints**: deliberately not exposed. Mark paid / unpaid
+  through v1 still work with the semantics in
+  [Compatibility](#compatibility-mark-paid-and-mark-unpaid); whether v1 should
+  expose the ledger is a product decision, not a gap.
+- **The invoice PDF** still shows only the original document and its stored
+  status, not payments or the balance.
+- **Refunds** for an overpaid invoice, allocation across invoices, FX and a real
+  processor are out of scope, as listed under Known limitations.

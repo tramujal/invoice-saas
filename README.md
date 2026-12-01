@@ -15,8 +15,8 @@ assistant that proposes actions instead of executing them.
      ![60-second demo](docs/media/demo.gif) -->
 
 ![Dashboard](docs/screenshots/dashboard-overview.png)
-<sub>Screenshot with fictional data, captured before the Uruguayan tax and
-credit-note work (Phases 28–29); a refreshed set is on the to-do list.</sub>
+<sub>Screenshot with fictional data, captured before the tax, credit-note and
+payments work (Phases 28–29, 34); a refreshed set is on the to-do list.</sub>
 
 ## Scope — read this first
 
@@ -48,9 +48,9 @@ plainly:
   partial or full, with over-credit protection that holds under concurrency and
   an "original vs adjusted" total that never mutates the invoice.
   See [`docs/credit_debit_notes.md`](docs/credit_debit_notes.md).
-- **Payments ledger** (backend only so far) — partial payments, void and
-  re-record, and a true balance due that respects notes. A bookkeeping ledger,
-  not a payment processor. See [`docs/payments.md`](docs/payments.md).
+- **Payments ledger** — partial payments, void and re-record, a balance due
+  that respects notes, an "Overpaid" state. A bookkeeping ledger, not a
+  payment processor. See [`docs/payments.md`](docs/payments.md).
 - **Teams and permissions** — four roles, 23 fine-grained permissions, invitations.
 - **Integrations** — scoped API keys, a versioned public REST API
   (`/api/v1/…`), HMAC-signed outbound webhooks with retries.
@@ -189,8 +189,8 @@ npx tsc --noEmit && npm run build    # typecheck + production build
 cd whatsapp-bridge && npm test       # experimental bridge (not part of CI)
 ```
 
-At the time of writing (2026-12-01): backend 1,527 passed with PostgreSQL attached
-(6 PostgreSQL-only tests skip on SQLite), frontend 411, bridge 23. These numbers drift; CI is the source of truth.
+At the time of writing (2026-12-01): backend 1,543 passed with PostgreSQL attached
+(6 PostgreSQL-only tests skip on SQLite), frontend 488, bridge 23. These numbers drift; CI is the source of truth.
 CI ([`ci.yml`](.github/workflows/ci.yml)) runs four jobs: the backend on SQLite,
 a clean-install boot check (`requirements.txt` alone), a PostgreSQL job for the
 concurrency tests (it fails if any is skipped), and the frontend. No bridge tests
@@ -202,7 +202,7 @@ locally but have not yet run on GitHub Actions.
 | Area | State |
 | --- | --- |
 | Invoices, quotes, customers, products, PDFs, e-mail | Done |
-| Per-line IVA, RUT validation, credit/debit notes, payments ledger (Phases 28–29, 34) | Done — notes **not** DGI-issued; ledger is backend-only, no UI yet |
+| Per-line IVA, RUT validation, credit/debit notes, payments ledger (Phases 28–29, 34) | Done — notes **not** DGI-issued; ledger is bookkeeping only (no refunds, no processor) |
 | Teams/RBAC, API keys, webhooks, jobs, audit, notifications, platform console | Done |
 | Billing (Stripe), AI assistant, forecasting, AI advisor, Google sign-in | Done, optional, off by default |
 | WhatsApp assistant | **Experimental**, unofficial, disabled by default |

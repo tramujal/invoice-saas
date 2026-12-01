@@ -14,7 +14,7 @@
 > | Per-line / mixed IVA rates (§3 "Tax handling", prerequisite 1) | **Implemented** (Phase 28) | [`taxes_and_rut.md`](taxes_and_rut.md) |
 > | Structural RUT validation (prerequisite 3) | **Implemented** (Phase 28) | [`taxes_and_rut.md`](taxes_and_rut.md) |
 > | Credit notes and debit notes (prerequisite 2) | **Implemented** as application documents (Phase 29) — *not* DGI-issued CFEs | [`credit_debit_notes.md`](credit_debit_notes.md) |
-> | Payment ledger / partial payments (§3 "Payment tracking", roadmap row) | **Implemented, backend only** (Phase 34); no UI yet | [`payments.md`](payments.md) |
+> | Payment ledger / partial payments (§3 "Payment tracking", roadmap row) | **Implemented** (Phase 34): ledger, API and interface; bookkeeping only, no processor or refunds | [`payments.md`](payments.md) |
 > | CFE provider research and selection (P0 roadmap) | **Research done** (Phase 30); no integration built | [`cfe_provider_research.md`](cfe_provider_research.md) |
 > | Everything fiscal: CFE issuance, CAE, signing, DGI submission | **Still not implemented** | — |
 >
@@ -109,7 +109,7 @@ Classification: **COMPLETE** (works end to end, tested), **PARTIAL**
 | PDF generation | COMPLETE | `app/invoice_pdf.py`, `app/quote_pdf.py` |
 | Email sending | COMPLETE | Resend provider, queued via `notification.email` |
 | Invoice status | **PARTIAL** | `PaymentStatus` is exactly three values: `pending`, `paid`, `overdue` (derived) |
-| Payment tracking | **PARTIAL** *(since implemented as a payments ledger, Phase 34, backend only)* | A status flag on the invoice. **No `payments` table** — no partial payments, no payment dates, no amounts received, no ledger |
+| Payment tracking | **PARTIAL** *(since implemented as a payments ledger with an interface, Phase 34)* | A status flag on the invoice. **No `payments` table** — no partial payments, no payment dates, no amounts received, no ledger |
 | Credit notes | **NOT IMPLEMENTED** *(since implemented, Phase 29 — not a CFE)* | No model, no route, no reference in codebase *(at the snapshot date)* |
 | Debit notes | **NOT IMPLEMENTED** *(since implemented, Phase 29 — not a CFE)* | Same *(at the snapshot date)* |
 | Recurring invoices | **NOT IMPLEMENTED** | Grep for `recurring` finds only a forecasting seasonality comment |
