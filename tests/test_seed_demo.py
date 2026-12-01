@@ -161,3 +161,29 @@ def test_the_dashboard_breakdown_matches_the_documented_figures(db_session):
     # and the aging report's total is the dashboard's outstanding
     aging = next(c for c in get_receivables_aging(db_session, org.id).currencies if c.currency_code == "UYU")
     assert aging.totals.outstanding_total == uyu.outstanding
+
+
+def test_the_new_aging_agrees_with_the_financial_dashboards_where_both_apply(db_session):
+    """Both report aging buckets, with different scopes (the dashboard's is
+    organization-wide, drops invoices with no due date, and is capped). On the
+    seed, bucket by bucket and currency by currency, the amounts and invoice counts
+    agree; the new report additionally shows the no-due-date invoice."""
+    from app.financial_intelligence.cashflow import compute_aging_buckets
+    from app.org_time import get_organization_today
+
+    seed(db_session)
+    org = db_session.scalars(select(Organization)).one()
+    theirs = compute_aging_buckets(db_session, org.id, today_local=get_organization_today(org))
+    mine = get_receivables_aging(db_session, org.id)
+
+    their_by_key = {(b.currency_code, b.bucket): (b.amount, b.invoice_count) for b in theirs.buckets}
+    for currency in mine.currencies:
+        for bucket in BUCKETS:
+            amount, count = currency.totals.amounts[bucket], currency.totals.counts[bucket]
+            if count:
+                assert their_by_key[(currency.currency_code, bucket)] == (amount, count), (currency.currency_code, bucket)
+            else:
+                assert (currency.currency_code, bucket) not in their_by_key
+    assert theirs.invoices_missing_due_date == 1  # INV-000014: counted there, shown in its own column here
+    uyu = next(c for c in mine.currencies if c.currency_code == "UYU")
+    assert (uyu.totals.no_due_date_amount, uyu.totals.no_due_date_count) == (Decimal("9150.00"), 1)

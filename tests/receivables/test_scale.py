@@ -125,3 +125,34 @@ def test_statement_query_count_does_not_grow_with_the_data(db_session):
     s = run(big, cb[0])()
     assert len(s.lines) > 500
     assert s.closing_balance == s.opening_balance + sum((l.amount for l in s.lines), Decimal("0"))
+
+
+def test_a_very_long_statement_renders_a_multi_page_pdf_with_a_repeating_header(db_session):
+    import re
+
+    from app.models import Customer, Organization
+    from app.statement_pdf import render_statement_pdf
+    from tests.pdf_text import pdf_text
+
+    org = make_org_with_owner(db_session, email="scale-pdf@example.com", org_name="Long Statement Co")
+    customers = _populate(db_session, org, invoices=3000, customers=3)
+    statement = build_customer_statement(db_session, org.organization.id, customers[0].id, "UYU", date_from=date(2020, 1, 1))
+    assert len(statement.lines) > 500
+
+    started = time.perf_counter()
+    pdf = render_statement_pdf(
+        statement,
+        db_session.get(Organization, org.organization.id),
+        db_session.get(Customer, customers[0].id),
+        "en",
+        get_organization_today(org.organization),
+    )
+    seconds = time.perf_counter() - started
+
+    pages = len(re.findall(rb"/Type\s*/Page\b(?!s)", pdf))
+    assert pages >= 10  # a few hundred lines cannot fit on one sheet
+    text = pdf_text(pdf)
+    assert text.count("Closing balance") >= 2  # the closing row and the summary
+    # the table header repeats on every page of the table (the last page is only the summary)
+    assert text.count("Credits and payments") >= pages - 1
+    print(f"long statement: {len(statement.lines)} lines -> {pages} pages, {len(pdf) // 1024} KB in {seconds:.2f}s")
