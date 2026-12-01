@@ -8,8 +8,11 @@ Creates, in one organization on the Pro plan:
 * a Uruguayan business profile (UYU, Spanish, RUT label, Montevideo time zone)
 * customers (with structurally valid but fictional RUTs), products/services
 * quotes in several lifecycle states
-* ten invoices spread over ~6 months -- paid, pending and overdue, including a
-  mixed-IVA invoice (22% / 10% / exempt) and one USD invoice
+* fourteen invoices spread over ~6 months -- paid, pending and overdue, including
+  a mixed-IVA invoice (22% / 10% / exempt) and one USD invoice. The four newest
+  numbers (INV-000011..14) are older unpaid invoices that give the receivables
+  aging report (Phase 35) something in every bucket: 31-60, 61-90 and 90+ days
+  past due, and one with no due date at all
 * an issued credit note, an issued debit note and a draft credit note against
   those invoices, and a second issued credit note that lands AFTER its
   invoice was paid in full (so that invoice is overpaid)
@@ -303,10 +306,12 @@ def _seed_documents(session: Session, org: Organization, owner: User) -> dict[st
         )
 
     # (key, customer, days_ago, due_in_days_from_created, status, currency, lines)
-    # status: "paid" | "split" | "pending". "paid" is the one-step mark-paid
-    # (one ledger payment); "split" is paid in full through two dated manual
-    # payments (a deposit and the balance). A pending invoice whose due date
-    # has passed is shown as overdue by the app -- status is derived at read time.
+    # status: "paid" | "split" | "partial" | "pending". "paid" is the one-step
+    # mark-paid (one ledger payment); "split" is paid in full through two dated
+    # manual payments (a deposit and the balance); "partial" has one manual
+    # payment and still owes the rest. A pending invoice whose due date has
+    # passed is shown as overdue by the app -- status is derived at read time.
+    # due_in_days_from_created may be None: an invoice with no due date.
     plan = [
         ("inv1", "teros", 165, 15, "paid", CurrencyCode.UYU, [
             line("Mantenimiento web mensual", "1", "6500.00", IVA_BASIC),
@@ -345,6 +350,20 @@ def _seed_documents(session: Session, org: Organization, owner: User) -> dict[st
             line("Diseño de catálogo", "1", "18000.00", IVA_BASIC),
             line("Mantenimiento web mensual", "1", "6500.00", IVA_BASIC),
         ]),
+        # Phase 35 -- older unpaid invoices so the aging report has a real spread.
+        # Days past due as of the day you seed = days_ago - due_days.
+        ("inv11", "plata", 150, 30, "partial", CurrencyCode.UYU, [   # 120 days past due: 90+
+            line("Mantenimiento web mensual", "3", "6500.00", IVA_BASIC),
+        ]),
+        ("inv12", "pocitos", 105, 30, "pending", CurrencyCode.UYU, [   # 75 days past due: 61-90
+            line("Consultoría de sistemas", "5", "1200.00", IVA_BASIC),
+        ]),
+        ("inv13", "teros", 85, 30, "pending", CurrencyCode.UYU, [   # 55 days past due: 31-60
+            line("Viandas semanales", "6", "3200.00", IVA_MINIMUM),
+        ]),
+        ("inv14", "ana", 200, None, "pending", CurrencyCode.UYU, [   # no due date at all
+            line("Capacitación (hora)", "3", "2500.00", IVA_BASIC),
+        ]),
     ]
 
     invoices: dict[str, Invoice] = {}
@@ -356,7 +375,7 @@ def _seed_documents(session: Session, org: Organization, owner: User) -> dict[st
         )
         created = _stamp(today, days_ago)
         invoice.created_at = created
-        invoice.due_date = created.date() + timedelta(days=due_days)
+        invoice.due_date = None if due_days is None else created.date() + timedelta(days=due_days)
         session.commit()
         if status == "paid":
             update_invoice_payment_status_record(
@@ -369,6 +388,15 @@ def _seed_documents(session: Session, org: Organization, owner: User) -> dict[st
             for payment in session.query(Payment).filter_by(invoice_id=invoice.id):
                 payment.paid_on = invoice.paid_at.date()
             session.commit()
+        elif status == "partial":
+            # Phase 35 -- one 5,000 payment a few weeks after issue; the rest is
+            # still owed, and long past due.
+            record_payment(
+                session, org.id, invoice.id,
+                amount=Decimal("5000.00"), paid_on=created.date() + timedelta(days=25),
+                method=PaymentMethod.bank_transfer, reference="TRF-19877",
+                notes="Pago parcial", actor=owner,
+            )
         elif status == "split":
             # Phase 34 -- paid in two real payments: a deposit just after the
             # invoice went out, and the balance a few days before it fell due.

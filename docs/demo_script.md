@@ -23,7 +23,7 @@ doesn't rewrite the original invoice.
 4. Rehearse once end to end; the credit-note form is the step most worth
    rehearsing. Record a second take if anything stutters.
 
-The next invoice number is `INV-000011` on a fresh seed (the seed creates ten).
+The next invoice number is `INV-000015` on a fresh seed (the seed creates fourteen).
 If you'd rather not create an invoice live, use the seeded mixed-IVA invoice
 `INV-000008` instead (see [Fallback](#fallback-use-the-seeded-invoice)).
 
@@ -40,6 +40,14 @@ If you'd rather not create an invoice live, use the seeded mixed-IVA invoice
 
 Numbers: 15,000 × 22% = 3,300; 8,000 × 10% = 800; exempt = 0 → tax 4,100. Credit
 5,000 × 22% = 1,100 → 6,100. 29,600 − 6,100 = **23,500**.
+
+## Variant: a 45-second receivables clip
+
+Same seed, a different story: **who owes us, and how late.** Analytics → *Receivables aging* (1–3 s of the
+page, so the spread reads: UYU total **120,926**; 1–30 days **20,180**; 31–60 **21,120**; 61–90 **7,320**;
+90+ **18,790**; no due date **9,150**; credits **2,440** for Estudio Contable Arapey). Click *Ferretería Del
+Plata*: its statement closes at **48,680**. Click *Download PDF*, open it. End on the aging row. These figures
+are relative to the seed day only in their dates, not in their amounts.
 
 ## Notes for the take
 

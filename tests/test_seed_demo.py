@@ -5,13 +5,16 @@ The figures asserted here are the ones docs/demo.md and docs/demo_script.md
 quote. If you change the seed, change those documents too.
 """
 
+from datetime import date
 from decimal import Decimal
 
 from sqlalchemy import func, select
 
-from app.models import BackgroundJob, Invoice, Notification, Payment
+from app.models import BackgroundJob, Invoice, Notification, Organization, Payment
+from app.analytics.calculators.revenue import get_revenue_breakdown
 from app.seed_demo import seed
 from app.services.payments import get_money_by_invoice
+from app.services.receivables import BUCKETS, build_customer_statement, get_receivables_aging
 
 
 def _by_number(db_session):
@@ -89,7 +92,72 @@ def test_seeding_twice_changes_nothing_and_queues_no_mail(db_session):
     before = counts()
     assert seed(db_session) is None  # "already present: left unchanged"
     assert counts() == before
-    assert before["payments"] == 7
-    assert before["invoices"] == 10
+    assert before["payments"] == 8
+    assert before["invoices"] == 14
     # The demo users are opted out of e-mail, so the events queued no mail jobs.
     assert before["jobs"] == 0
+
+
+def test_the_aging_report_has_something_in_every_bucket_and_an_overpaid_customer(db_session):
+    """Phase 35: the figures docs/demo.md and docs/demo_script.md quote."""
+    seed(db_session)
+    org = db_session.scalars(select(Organization)).one()
+    report = get_receivables_aging(db_session, org.id)
+    uyu = next(c for c in report.currencies if c.currency_code == "UYU")
+
+    # every bucket, and the no-due-date column, is populated
+    assert {b: uyu.totals.amounts[b] for b in BUCKETS} == {
+        "not_yet_due": Decimal("44366.00"),
+        "overdue_1_30": Decimal("20180.00"),
+        "overdue_31_60": Decimal("21120.00"),
+        "overdue_61_90": Decimal("7320.00"),
+        "overdue_90_plus": Decimal("18790.00"),
+    }
+    assert uyu.totals.no_due_date_amount == Decimal("9150.00")
+    assert uyu.totals.outstanding_total == Decimal("120926.00")
+    assert uyu.totals.invoice_count == 8
+
+    # one customer is overpaid, shown separately and never netted
+    credited = [r for r in uyu.customers if r.credits_total > 0]
+    assert [(r.customer_name, r.credits_total, r.outstanding_total) for r in credited] == [
+        ("Estudio Contable Arapey", Decimal("2440.00"), Decimal("0.00"))
+    ]
+    # USD is its own report
+    usd = next(c for c in report.currencies if c.currency_code == "USD")
+    assert usd.totals.outstanding_total == Decimal("1500.00")
+
+
+def test_the_oldest_unpaid_invoice_is_part_paid_and_long_past_due(db_session):
+    seed(db_session)
+    invoice, money = _by_number(db_session)[11]
+    assert (invoice.total, money.amount_paid, money.balance_due) == (
+        Decimal("23790.00"), Decimal("5000.00"), Decimal("18790.00"),
+    )
+    assert invoice.payment_status == "pending"
+
+
+def test_a_customer_statement_reconciles_with_their_invoices(db_session):
+    seed(db_session)
+    org = db_session.scalars(select(Organization)).one()
+    rows = _by_number(db_session)
+    plata_id = rows[10][0].customer_id  # Ferretería Del Plata: INV-000003, 10, 11
+    statement = build_customer_statement(db_session, org.id, plata_id, "UYU", date_from=date(2020, 1, 1))
+    expected = sum(
+        (money.balance_due for inv, money in rows.values() if inv.customer_id == plata_id and inv.currency_code == "UYU"),
+        Decimal("0"),
+    )
+    assert statement.closing_balance == expected == Decimal("48680.00")
+
+
+def test_the_dashboard_breakdown_matches_the_documented_figures(db_session):
+    seed(db_session)
+    org = db_session.scalars(select(Organization)).one()
+    uyu = next(b for b in get_revenue_breakdown(db_session, org.id) if b.currency_code == "UYU")
+    assert (uyu.total, uyu.adjustments, uyu.paid, uyu.outstanding, uyu.overdue, uyu.overpaid) == (
+        Decimal("239393.00"), Decimal("-7564.00"), Decimal("110903.00"),
+        Decimal("120926.00"), Decimal("67410.00"), Decimal("2440.00"),
+    )
+    assert uyu.total + uyu.adjustments == uyu.paid + uyu.outstanding
+    # and the aging report's total is the dashboard's outstanding
+    aging = next(c for c in get_receivables_aging(db_session, org.id).currencies if c.currency_code == "UYU")
+    assert aging.totals.outstanding_total == uyu.outstanding

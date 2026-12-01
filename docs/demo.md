@@ -41,11 +41,11 @@ demo, set `DEMO_USER_PASSWORD` and `DEMO_VIEWER_PASSWORD` before seeding — see
 | Customers | 6 fictional Uruguayan customers with valid RUTs (S.R.L., S.A., an individual, …) |
 | Products | 5, with IVA rates 22% / 10% / exempt |
 | Quotes | 3: a draft, a sent one, and an **accepted** one ready to convert live |
-| Invoices | 10 spread over ~6 months: 5 paid in full, 2 unpaid and overdue, 3 recent (one of them in USD, one being **`INV-000008`**, a mixed-IVA invoice: 22% + 10% + exempt, subtotal 25,500, tax 4,100, total 29,600) |
+| Invoices | 14 spread over ~6 months: 5 paid in full (one through two payments, one later overpaid), 9 with a balance due. Of those, 3 are not yet due (one in USD, one being **`INV-000008`**, a mixed-IVA invoice: 22% + 10% + exempt, subtotal 25,500, tax 4,100, total 29,600), 5 are past due by 11 to 120 days, and 1 has no due date. `INV-000011` to `-14` are the older unpaid ones that fill the aging report |
 | Credit notes | 2 issued: against `INV-000008` (5,000 + 1,100 tax = 6,100) and against `INV-000005` (2,000 + 440 tax = 2,440, issued *after* that invoice was paid in full) |
 | Debit note | 1 issued against `INV-000008` (800 + 176 tax = 976) |
 | Draft credit note | 1 against `INV-000006` (inert until issued) |
-| Payments | 7 ledger payments, all with real dates: one bank transfer of 10,000 on `INV-000008`; two payments on `INV-000004` (7,320 by bank transfer, then 7,320 in cash); one payment each on `INV-000001`, `-02`, `-03` and `-05` (recorded by the one-step "mark paid") |
+| Payments | 8 ledger payments, all with real dates: one bank transfer of 10,000 on `INV-000008`; one of 5,000 on `INV-000011`; two payments on `INV-000004` (7,320 by bank transfer, then 7,320 in cash); one payment each on `INV-000001`, `-02`, `-03` and `-05` (recorded by the one-step "mark paid") |
 
 The payment states you can show, with the real figures:
 
@@ -55,7 +55,11 @@ The payment states you can show, with the real figures:
 | `INV-000004` | 14,640 | 14,640 | 14,640 (two payments) | 0 | Paid |
 | `INV-000005` | 15,860 | 13,420 | 15,860 | **-2,440** (shown as "Overpaid by 2,440") | Overpaid |
 | `INV-000006` | 14,080 | 14,080 | 0 | 14,080 | Overdue |
-| `INV-000007` | 6,100 | 6,100 | 0 | 6,100 | Overdue |
+| `INV-000007` | 6,100 | 6,100 | 0 | 6,100 | Overdue (20 days past due) |
+| `INV-000011` | 23,790 | 23,790 | 5,000 | 18,790 | Overdue (120 days past due) |
+| `INV-000012` | 7,320 | 7,320 | 0 | 7,320 | Overdue (75 days) |
+| `INV-000013` | 21,120 | 21,120 | 0 | 21,120 | Overdue (55 days) |
+| `INV-000014` | 9,150 | 9,150 | 0 | 9,150 | Unpaid, **no due date** |
 
 `INV-000008` therefore shows an original total of 29,600 and an **adjusted total
 of 24,476**, of which 10,000 is paid. `Invoice.total` is never changed by a note
@@ -63,9 +67,30 @@ or a payment. The seed marks its own notifications as read so the bell starts at
 zero, and opts the demo users out of e-mail so no e-mail jobs are queued.
 Dates are relative to the day you seed (for example the 10,000 payment is dated
 six days before), so the *amounts* above are stable and the dates are not.
-On the dashboard, the UYU revenue breakdown reads: total 178,013, adjustments
--7,564, paid 105,903, outstanding 64,546 (overdue 20,180), overpaid 2,440
-(total + adjustments = paid + outstanding: 178,013 - 7,564 = 170,449).
+On the dashboard, the UYU revenue breakdown reads: total 239,393, adjustments
+-7,564, paid 110,903, outstanding 120,926 (overdue 67,410), overpaid 2,440
+(total + adjustments = paid + outstanding: 239,393 - 7,564 = 231,829).
+
+#### Receivables aging (Analytics → Receivables aging)
+
+As of the day you seed (the days past due are relative to it, so the amounts are
+stable and the dates are not). UYU, one row per customer:
+
+| Customer | Not yet due | 1-30 | 31-60 | 61-90 | 90+ | No due date | Total | Credits |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Ferretería Del Plata S.A. | 29,890 | | | | 18,790 | | 48,680 | |
+| Cafetería Los Teros S.R.L. | | 14,080 | 21,120 | | | | 35,200 | |
+| Ana Martínez | | 6,100 | | | | 9,150 | 15,250 | |
+| Hotel Rambla Sur S.A. | 14,476 | | | | | | 14,476 | |
+| Clínica Veterinaria Pocitos | | | | 7,320 | | | 7,320 | |
+| Estudio Contable Arapey | | | | | | | 0 | **2,440** |
+| **Total UYU** | **44,366** | **20,180** | **21,120** | **7,320** | **18,790** | **9,150** | **120,926** | **2,440** |
+
+USD has one row (Estudio Contable Arapey, 1,500 not yet due), shown by switching the
+currency; the two are never added. The total (120,926) equals the dashboard's
+outstanding above. Arapey's 2,440 is `INV-000005`'s overpayment: reported in its own
+column, never netted. Open a customer's name for their statement, for example Ferretería
+Del Plata (`INV-000003` paid, `INV-000010` and `-11` open): closing balance 48,680.
 
 Re-running the seed does not duplicate documents (it only seeds documents into an
 organization that has none). To start over, point `DATABASE_URL` at a fresh
@@ -184,6 +209,17 @@ restores it); point out the badge and the balance due update immediately,
 and mention that "overdue" is computed at read time from the due date and
 the balance from the payments ledger, never a stored value that could
 drift out of sync.
+
+### Optional beat · Receivables (60–90 s)
+
+Analytics → **Receivables aging**. Point at the spread: UYU 120,926 outstanding, of which
+20,180 is 1–30 days past due, 21,120 is 31–60, 7,320 is 61–90 and 18,790 is over 90 days,
+plus 9,150 on an invoice with **no due date** (its own column, never guessed into a bucket).
+Note **Estudio Contable Arapey**: nothing owed but 2,440 in *Credits / overpaid*, shown
+separately so nothing is netted. Switch to USD to show currencies are never added. Open
+**Ferretería Del Plata** for its statement (opening balance, a running balance, closing
+48,680), download the **PDF** (try Spanish) and the aging **CSV**. These are management
+reports, not tax documents; say so.
 
 ### 3:45 – 4:15 · Notifications & Audit
 
