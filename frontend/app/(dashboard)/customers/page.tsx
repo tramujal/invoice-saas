@@ -381,6 +381,9 @@ export default function CustomersPage() {
                     </td>
                     <td className={STICKY_ACTIONS_TD_CLASS}>
                       <RowActionsMenu label={t("common.moreActions")}>
+                        <RowActionsMenu.LinkItem href={`/customers/${c.id}/statement`}>
+                          {t("customers.accountStatement")}
+                        </RowActionsMenu.LinkItem>
                         <RowActionsMenu.Item onSelect={() => setEditingCustomer(c)}>
                           {t("common.edit")}
                         </RowActionsMenu.Item>

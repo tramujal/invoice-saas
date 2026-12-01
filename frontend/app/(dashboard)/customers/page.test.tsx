@@ -84,3 +84,21 @@ describe("CustomersPage -- 'Open existing customer' shortcut (Phase UX5)", () =>
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 });
+
+describe("CustomersPage -- account statement action (Phase 35)", () => {
+  it("offers each customer's statement from the row menu", async () => {
+    apiFetchMock.mockImplementation((path: string) => {
+      if (path.startsWith("/organizations/org-1/customers?")) return Promise.resolve([existingCustomer]);
+      return Promise.resolve({ id: "unused" });
+    });
+    const user = userEvent.setup();
+    renderWithProviders(<CustomersPage />);
+    await waitFor(() => expect(screen.getByText(existingCustomer.name)).toBeInTheDocument());
+
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    expect(screen.getByRole("menuitem", { name: "Account statement" })).toHaveAttribute(
+      "href",
+      `/customers/${existingCustomer.id}/statement`
+    );
+  });
+});
