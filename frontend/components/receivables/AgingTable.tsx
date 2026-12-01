@@ -26,7 +26,7 @@ const BUCKET_TEXT_CLASS: Record<AgingBucketName, string> = {
 };
 
 const NUM = "whitespace-nowrap px-3 py-2.5 text-right tabular-nums";
-const HEAD = "whitespace-nowrap px-3 py-2 text-right";
+const HEAD = "px-3 py-2 text-right align-bottom";
 
 function Amount({ value, className = "" }: { value: string; className?: string }) {
   if (toCents(value) === 0) return <span className="text-slate-300">–</span>;
@@ -109,7 +109,7 @@ export function AgingTable({ aging }: { aging: CurrencyAging }) {
               <tr key={row.customer_id ?? "none"} className="group transition-colors hover:bg-slate-50/80">
                 <th
                   scope="row"
-                  className="sticky left-0 z-10 max-w-[14rem] bg-white px-3 py-2.5 text-left font-medium text-slate-900 group-hover:bg-slate-50"
+                  className="sticky left-0 z-10 max-w-[12rem] bg-white px-3 py-2.5 text-left font-medium text-slate-900 group-hover:bg-slate-50"
                 >
                   {row.customer_id ? (
                     <Link
