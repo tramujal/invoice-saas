@@ -12,16 +12,20 @@ Access, following the conventions already in the app:
 No /api/v1 endpoints: these are internal.
 """
 
+import re
 from datetime import date
+from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 
+from app.currency import DEFAULT_CURRENCY_CODE
 from app.billing.enforcement import CapabilityDeniedError, require_analytics
 from app.database import get_db
 from app.deps import get_current_user, require_permission
 from app.localization import get_language, t
-from app.models import Organization, User
+from app.models import Customer, Organization, User
+from app.org_time import get_organization_today
 from app.permissions import Permission
 from app.receivables_schemas import (
     AgingBucketResponse,
@@ -31,11 +35,14 @@ from app.receivables_schemas import (
     StatementLineResponse,
     StatementResponse,
 )
+from app.receivables_export import aging_csv_filename, render_aging_csv
 from app.schemas import CurrencyCode
+from app.statement_pdf import render_statement_pdf
 from app.services.receivables import (
     BUCKETS,
     AgingRow,
     AgingReport,
+    CurrencyRequiredError,
     CustomerNotFoundError,
     InvalidReportDateError,
     InvalidStatementPeriodError,
@@ -50,12 +57,14 @@ router = APIRouter(prefix="/organizations/{organization_id}/reports/receivables"
 _STATUS = {
     InvalidReportDateError: 422,
     InvalidStatementPeriodError: 422,
+    CurrencyRequiredError: 422,
     CustomerNotFoundError: status.HTTP_404_NOT_FOUND,
 }
 _MESSAGE_KEY = {
     InvalidReportDateError: "report_error_invalid_date",
     InvalidStatementPeriodError: "report_error_invalid_period",
     CustomerNotFoundError: "report_error_customer_not_found",
+    CurrencyRequiredError: "report_error_currency_required",
 }
 
 
@@ -175,3 +184,78 @@ def get_customer_statement(
     except ReceivablesError as exc:
         raise_report_http_error(db, organization_id, exc)
     return statement_to_response(statement)
+
+
+Language = Literal["en", "es"]
+
+
+def _safe_filename_part(value: str) -> str:
+    """A customer name goes into a download filename: ASCII letters and digits
+    only, so it can never break the header or smuggle a path."""
+    return re.sub(r"[^A-Za-z0-9]+", "-", value).strip("-")[:40] or "customer"
+
+
+@router.get("/aging.csv")
+def download_aging_csv(
+    organization_id: str,
+    as_of: date | None = Query(default=None),
+    currency: CurrencyCode | None = Query(default=None, description="Required when invoices exist in more than one currency."),
+    language: Language | None = Query(default=None, description="Header language; defaults to the organization's."),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> Response:
+    """The aging report as CSV: what the screen shows, for ONE currency."""
+    require_aging_access(db, organization_id, current_user)
+    organization = db.get(Organization, organization_id)
+    try:
+        report = get_receivables_aging(
+            db, organization_id, as_of=as_of, currency_code=currency.value if currency else None
+        )
+        if currency is not None:
+            code = currency.value
+        elif len(report.currencies) == 1:
+            code = report.currencies[0].currency_code
+        elif not report.currencies:
+            code = organization.currency_code or DEFAULT_CURRENCY_CODE
+        else:
+            raise CurrencyRequiredError("several currencies")
+    except ReceivablesError as exc:
+        raise_report_http_error(db, organization_id, exc)
+    aging = next((c for c in report.currencies if c.currency_code == code), None)
+    content = render_aging_csv(aging, language or get_language(organization))
+    return Response(
+        content=content,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{aging_csv_filename(code, report.as_of)}"'},
+    )
+
+
+@router.get("/customers/{customer_id}/statement.pdf")
+def download_statement_pdf(
+    organization_id: str,
+    customer_id: str,
+    currency: CurrencyCode = Query(...),
+    date_from: date | None = Query(default=None),
+    date_to: date | None = Query(default=None),
+    language: Language | None = Query(default=None, description="Defaults to the organization's language."),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> Response:
+    require_statement_access(db, organization_id, current_user)
+    organization = db.get(Organization, organization_id)
+    try:
+        statement = build_customer_statement(
+            db, organization_id, customer_id, currency.value, date_from=date_from, date_to=date_to
+        )
+    except ReceivablesError as exc:
+        raise_report_http_error(db, organization_id, exc)
+    customer = db.get(Customer, customer_id)
+    pdf = render_statement_pdf(
+        statement, organization, customer, language or get_language(organization), get_organization_today(organization)
+    )
+    filename = f"statement-{_safe_filename_part(customer.name)}-{currency.value}-{statement.date_to.isoformat()}.pdf"
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
