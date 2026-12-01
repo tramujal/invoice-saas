@@ -22,6 +22,7 @@ app.services.payments.
 """
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -99,11 +100,28 @@ def _money_response(money: InvoiceMoney) -> InvoiceMoneyResponse:
     )
 
 
+def _payment_responses(db: Session, payments: list[Payment]) -> list[PaymentResponse]:
+    """PaymentResponse for each payment, with the e-mail of whoever recorded and
+    voided it, from ONE lookup for the whole list (never one query per row)."""
+    user_ids = {p.created_by_user_id for p in payments} | {p.voided_by_user_id for p in payments}
+    user_ids.discard(None)
+    emails: dict[str, str] = {}
+    if user_ids:
+        emails = dict(db.execute(select(User.id, User.email).where(User.id.in_(user_ids))).all())
+    responses = []
+    for payment in payments:
+        response = PaymentResponse.model_validate(payment)
+        response.created_by_email = emails.get(payment.created_by_user_id)
+        response.voided_by_email = emails.get(payment.voided_by_user_id)
+        responses.append(response)
+    return responses
+
+
 def _action_response(db: Session, payment: Payment) -> PaymentActionResponse:
     invoice = db.get(Invoice, payment.invoice_id)
     db.refresh(invoice)
     return PaymentActionResponse(
-        payment=PaymentResponse.model_validate(payment),
+        payment=_payment_responses(db, [payment])[0],
         money=_money_response(get_invoice_money(db, invoice)),
     )
 
@@ -126,7 +144,7 @@ def get_payment_ledger(
         raise_payment_http_error(exc)
     invoice = db.get(Invoice, invoice_id)
     return PaymentLedgerResponse(
-        payments=[PaymentResponse.model_validate(p) for p in payments],
+        payments=_payment_responses(db, payments),
         money=_money_response(get_invoice_money(db, invoice)),
     )
 

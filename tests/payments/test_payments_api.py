@@ -350,3 +350,38 @@ def test_v1_list_filter_by_payment_status_follows_the_ledger(client, db_session,
     assert invoice.id not in paid_ids()
     post_payment(client, owner, invoice, "600.00", today)   # settles it
     assert invoice.id in paid_ids()
+
+
+# --- who recorded / voided (pass 2) --------------------------------------------------
+
+
+def test_the_ledger_says_who_recorded_and_who_voided(client, db_session, setup):
+    owner, invoice, today = setup
+    other = make_member_in_org(db_session, owner.organization, email="cashier@example.com", role=MembershipRole.member)
+    recorded = client.post(
+        pay_url(owner, invoice),
+        json={"amount": "100.00", "paid_on": today.isoformat()},
+        headers=other.auth_headers,
+    )
+    assert recorded.status_code == 201, recorded.text
+    assert recorded.json()["payment"]["created_by_email"] == "cashier@example.com"
+    assert recorded.json()["payment"]["voided_by_email"] is None
+
+    pid = recorded.json()["payment"]["id"]
+    client.post(f"{pay_url(owner, invoice)}/{pid}/void", json={"reason": "wrong"}, headers=owner.auth_headers)
+    row = client.get(pay_url(owner, invoice), headers=owner.auth_headers).json()["payments"][0]
+    assert row["created_by_email"] == "cashier@example.com"
+    assert row["voided_by_email"] == "pay-api@example.com"
+
+
+def test_a_payment_with_no_known_author_has_no_email(client, db_session, setup):
+    owner, invoice, today = setup
+    from app.models import Payment as PaymentRow
+
+    # a status_update/legacy style row with no user attached
+    post_payment(client, owner, invoice, "50.00", today)
+    row = db_session.query(PaymentRow).filter_by(invoice_id=invoice.id).one()
+    row.created_by_user_id = None
+    db_session.commit()
+    body = client.get(pay_url(owner, invoice), headers=owner.auth_headers).json()
+    assert body["payments"][0]["created_by_email"] is None

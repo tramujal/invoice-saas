@@ -840,6 +840,10 @@ class PaymentResponse(BaseModel):
     created_by_user_id: str | None
     voided_by_user_id: str | None
     created_at: datetime
+    # Who, for display ("recorded by ..."): resolved by the router in one batch
+    # lookup. None when the user is gone or the payment came from a migration.
+    created_by_email: str | None = None
+    voided_by_email: str | None = None
 
 
 class InvoiceMoneyResponse(BaseModel):
