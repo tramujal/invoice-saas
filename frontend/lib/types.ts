@@ -2510,3 +2510,86 @@ export type InsightReportResponse = {
 export type GenerateInsightRequest = {
   force?: boolean;
 };
+
+
+// --- Receivables reports (Phase 35) -----------------------------------------
+
+export type AgingBucketName =
+  | "not_yet_due"
+  | "overdue_1_30"
+  | "overdue_31_60"
+  | "overdue_61_90"
+  | "overdue_90_plus";
+
+export const AGING_BUCKETS: readonly AgingBucketName[] = [
+  "not_yet_due",
+  "overdue_1_30",
+  "overdue_31_60",
+  "overdue_61_90",
+  "overdue_90_plus",
+];
+
+export type AgingBucket = {
+  bucket: AgingBucketName;
+  amount: string;
+  invoice_count: number;
+};
+
+/** One customer's receivables in one currency (or, for a currency's `totals`
+ * row, everyone's: the customer fields are then null). Overpaid invoices are
+ * NEVER netted into the buckets: `credits_total` is their own figure. */
+export type AgingRow = {
+  customer_id: string | null;
+  customer_name: string | null;
+  buckets: AgingBucket[];
+  no_due_date_amount: string;
+  no_due_date_count: number;
+  outstanding_total: string;
+  invoice_count: number;
+  credits_total: string;
+  credit_invoice_count: number;
+};
+
+export type CurrencyAging = {
+  currency_code: string;
+  totals: AgingRow;
+  customers: AgingRow[];
+};
+
+export type AgingReport = {
+  as_of: string;
+  currencies: CurrencyAging[];
+};
+
+export type StatementLineKind = "invoice" | "debit_note" | "credit_note" | "payment";
+
+export type StatementLine = {
+  date: string;
+  kind: StatementLineKind;
+  reference: string;
+  related_invoice: string | null;
+  related_invoice_id: string | null;
+  detail: string;
+  /** Signed: positive increases what the customer owes. */
+  amount: string;
+  /** Running balance after this line. */
+  balance: string;
+  source_id: string;
+};
+
+export type Statement = {
+  customer_id: string;
+  customer_name: string;
+  currency_code: string;
+  date_from: string;
+  date_to: string;
+  opening_balance: string;
+  lines: StatementLine[];
+  closing_balance: string;
+  total_invoiced: string;
+  total_credited: string;
+  total_paid: string;
+  undated_payment_count: number;
+  undated_payment_total: string;
+  aging: AgingRow | null;
+};

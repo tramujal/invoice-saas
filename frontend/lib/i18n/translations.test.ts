@@ -19,18 +19,40 @@ describe("EN/ES translation parity", () => {
     expect({ onlyEn, onlyEs }).toEqual({ onlyEn: [], onlyEs: [] });
   });
 
-  it("uses the same {placeholders} in both languages for every payments string", () => {
+  it("uses the same {placeholders} in both languages for every payments and receivables string", () => {
     const mismatched = Object.keys(en)
-      .filter((k) => k.startsWith("payments.") && k in es)
+      .filter((k) => /^(payments|receivables|statement)\./.test(k) && k in es)
       .filter((k) => placeholders(en[k]).join() !== placeholders(es[k]).join());
     expect(mismatched).toEqual([]);
   });
 
-  it("has no empty payments translation", () => {
+  it("has no empty payments, receivables or statement translation", () => {
     for (const table of [en, es]) {
       for (const [key, value] of Object.entries(table)) {
-        if (key.startsWith("payments.")) expect(value.trim(), key).not.toBe("");
+        if (/^(payments|receivables|statement)\./.test(key)) expect(value.trim(), key).not.toBe("");
       }
+    }
+  });
+
+  it("keeps the Spanish receivables labels the product asked for", () => {
+    expect(es["receivables.title"]).toBe("Antigüedad de saldos");
+    expect(es["statement.title"]).toBe("Estado de cuenta");
+    expect(es["statement.opening"]).toBe("Saldo anterior");
+    expect(es["statement.closing"]).toBe("Saldo final");
+    expect(es["receivables.col.notYetDue"]).toBe("Sin vencer");
+    expect(es["receivables.col.pastDue"]).toBe("Vencido");
+    expect(es["receivables.downloadCsv"]).toBe("Descargar CSV");
+    expect(es["statement.downloadPdf"]).toBe("Descargar PDF");
+  });
+
+  it("translates every aging bucket column and statement document kind", () => {
+    for (const key of ["notYetDue", "pastDue", "d1_30", "d31_60", "d61_90", "d90_plus", "noDueDate", "total", "credits", "customer"]) {
+      expect(en[`receivables.col.${key}`], key).toBeTruthy();
+      expect(es[`receivables.col.${key}`], key).toBeTruthy();
+    }
+    for (const kind of ["invoice", "debit_note", "credit_note", "payment"]) {
+      expect(en[`statement.kind.${kind}`], kind).toBeTruthy();
+      expect(es[`statement.kind.${kind}`], kind).toBeTruthy();
     }
   });
 
