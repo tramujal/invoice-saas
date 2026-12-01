@@ -173,6 +173,71 @@ describe("SettingsAuditLogPage", () => {
     await waitFor(() => expect(apiFetchMock.mock.calls.at(-1)?.[0]).not.toContain("event_type="));
   });
 
+  it("labels the payment events and filters by them (Phase 34)", async () => {
+    const paymentEntries: PaginatedAuditEntries = {
+      total: 2,
+      items: [
+        {
+          ...oneEntry.items[0],
+          id: "entry-pay-1",
+          event_type: "payment.recorded",
+          resource_type: "payment",
+          resource_id: "pay-1",
+          metadata: { invoice_id: "inv-1", amount: "10000.00" },
+        },
+        {
+          ...oneEntry.items[0],
+          id: "entry-pay-2",
+          event_type: "payment.voided",
+          resource_type: "payment",
+          resource_id: "pay-2",
+          metadata: { invoice_id: "inv-1", amount: "500.00" },
+        },
+      ],
+    };
+    mockDefault(paymentEntries);
+    const user = userEvent.setup();
+    renderWithProviders(<SettingsAuditLogPage />);
+
+    await waitFor(() => expect(document.querySelector("tbody")).toHaveTextContent("Payment recorded"));
+    const tbody = document.querySelector("tbody")!;
+    expect(within(tbody).getByText("Payment recorded")).toBeInTheDocument();
+    expect(within(tbody).getByText("Payment voided")).toBeInTheDocument();
+    expect(within(tbody).getByText(/payment.*pay-1/)).toBeInTheDocument();
+
+    // Both events are offered in the Event filter, and "payment" in the Resource filter.
+    const eventSelect = screen.getByRole("combobox", { name: "Event" });
+    expect(within(eventSelect).getByRole("option", { name: "Payment recorded" })).toBeInTheDocument();
+    expect(within(eventSelect).getByRole("option", { name: "Payment voided" })).toBeInTheDocument();
+    await user.selectOptions(eventSelect, "payment.voided");
+    await waitFor(() =>
+      expect(apiFetchMock.mock.calls.at(-1)?.[0]).toContain("event_type=payment.voided")
+    );
+    expect(screen.getByText("Event: Payment voided")).toBeInTheDocument();
+  });
+
+  it("labels the payment events in Spanish", async () => {
+    setAuthSession({
+      token: "test-token",
+      apiBaseUrl: "http://localhost:8000",
+      organizationId: "org-1",
+      userEmail: "self@example.com",
+      organizationLanguage: "es",
+    });
+    mockDefault({
+      total: 2,
+      items: [
+        { ...oneEntry.items[0], id: "a", event_type: "payment.recorded", resource_type: "payment", resource_id: "pay-1" },
+        { ...oneEntry.items[0], id: "b", event_type: "payment.voided", resource_type: "payment", resource_id: "pay-2" },
+      ],
+    });
+    renderWithProviders(<SettingsAuditLogPage />);
+    await waitFor(() => expect(document.querySelector("tbody")).toHaveTextContent("Pago registrado"));
+    const tbody = document.querySelector("tbody")!;
+    expect(within(tbody).getByText("Pago registrado")).toBeInTheDocument();
+    expect(within(tbody).getByText("Pago anulado")).toBeInTheDocument();
+  });
+
   it("paginates using limit/offset and disables Previous on the first page", async () => {
     mockDefault({ total: 45, items: oneEntry.items });
     const user = userEvent.setup();

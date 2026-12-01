@@ -85,6 +85,65 @@ describe("NotificationBell", () => {
     );
   });
 
+  it("renders the payment notifications the backend sends, in English and in Spanish", async () => {
+    // The bell shows the backend's own localized title and body (it is
+    // rendered per the organization's language, app/notifications/copy.py);
+    // these are the two payment events exactly as that copy produces them.
+    const response: PaginatedNotificationsResponse = {
+      total: 4,
+      unread_count: 4,
+      items: [
+        makeNotification({
+          id: "p1",
+          event_type: "payment.recorded",
+          title: "Payment recorded",
+          body: "UYU 10,000.00 was recorded for invoice INV-000008. Balance due: UYU 14,476.00.",
+          object_type: "payment",
+          object_id: "pay-1",
+        }),
+        makeNotification({
+          id: "p2",
+          event_type: "payment.voided",
+          title: "Payment voided",
+          body: "A UYU 500.00 payment on invoice INV-000008 was voided. Balance due: UYU 14,976.00.",
+          object_type: "payment",
+          object_id: "pay-2",
+        }),
+        makeNotification({
+          id: "p3",
+          event_type: "payment.recorded",
+          title: "Pago registrado",
+          body: "Se registró un pago de UYU 10.000,00 en la factura INV-000008. Saldo pendiente: UYU 14.476,00.",
+          object_type: "payment",
+          object_id: "pay-3",
+        }),
+        makeNotification({
+          id: "p4",
+          event_type: "payment.voided",
+          title: "Pago anulado",
+          body: "Se anuló un pago de UYU 500,00 en la factura INV-000008. Saldo pendiente: UYU 14.976,00.",
+          object_type: "payment",
+          object_id: "pay-4",
+        }),
+      ],
+    };
+    apiFetchMock.mockResolvedValue(response);
+    const user = userEvent.setup();
+    renderWithProviders(<NotificationBell />);
+
+    await user.click(await screen.findByRole("button", { name: /notifications/i }));
+    for (const text of [
+      "Payment recorded",
+      "Payment voided",
+      "Pago registrado",
+      "Pago anulado",
+      /Balance due: UYU 14,476\.00/,
+      /Saldo pendiente: UYU 14\.476,00/,
+    ]) {
+      expect(await screen.findByText(text)).toBeInTheDocument();
+    }
+  });
+
   it("shows an empty message when there are no notifications at all", async () => {
     apiFetchMock.mockResolvedValue({ total: 0, unread_count: 0, items: [] });
     const user = userEvent.setup();

@@ -55,9 +55,11 @@ export function RevenueBreakdownSection({
                 <tr>
                   <th className={TABLE_HEAD_CELL_CLASS}>{t("analytics.revenueColCurrency")}</th>
                   <th className={TABLE_HEAD_CELL_CLASS}>{t("analytics.revenueColTotal")}</th>
+                  <th className={TABLE_HEAD_CELL_CLASS}>{t("analytics.revenueColAdjustments")}</th>
                   <th className={TABLE_HEAD_CELL_CLASS}>{t("analytics.revenueColPaid")}</th>
                   <th className={TABLE_HEAD_CELL_CLASS}>{t("analytics.revenueColOutstanding")}</th>
                   <th className={TABLE_HEAD_CELL_CLASS}>{t("analytics.revenueColOverdue")}</th>
+                  <th className={TABLE_HEAD_CELL_CLASS}>{t("analytics.revenueColOverpaid")}</th>
                   <th className={TABLE_HEAD_CELL_CLASS}>{t("analytics.revenueColAvgInvoice")}</th>
                 </tr>
               </thead>
@@ -68,11 +70,15 @@ export function RevenueBreakdownSection({
                       {row.currency_code}
                     </td>
                     <td className={TABLE_CELL_CLASS}>{formatMoney(Number.parseFloat(row.total))}</td>
+                    <td className={TABLE_CELL_CLASS}>
+                      {formatMoney(Number.parseFloat(row.adjustments))}
+                    </td>
                     <td className={TABLE_CELL_CLASS}>{formatMoney(Number.parseFloat(row.paid))}</td>
                     <td className={TABLE_CELL_CLASS}>
                       {formatMoney(Number.parseFloat(row.outstanding))}
                     </td>
                     <td className={TABLE_CELL_CLASS}>{formatMoney(Number.parseFloat(row.overdue))}</td>
+                    <td className={TABLE_CELL_CLASS}>{formatMoney(Number.parseFloat(row.overpaid))}</td>
                     <td className={TABLE_CELL_CLASS}>
                       {averageInvoiceValue[row.currency_code] !== undefined
                         ? formatMoney(Number.parseFloat(averageInvoiceValue[row.currency_code]))
@@ -85,6 +91,9 @@ export function RevenueBreakdownSection({
           </div>
         </div>
       )}
+      {!loading && revenueBreakdown.length > 0 ? (
+        <p className="text-xs text-slate-500">{t("analytics.revenueFootnote")}</p>
+      ) : null}
     </section>
   );
 }

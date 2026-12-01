@@ -49,6 +49,8 @@ const EVENT_TYPES = [
   "adjustment_note.issued",
   "adjustment_note.sent",
   "adjustment_note.voided",
+  "payment.recorded",
+  "payment.voided",
   "organization.plan_changed",
 ] as const;
 
@@ -58,6 +60,7 @@ const RESOURCE_TYPES = [
   "quote",
   "invoice",
   "adjustment_note",
+  "payment",
   "organization",
 ] as const;
 
