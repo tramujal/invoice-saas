@@ -41,14 +41,31 @@ demo, set `DEMO_USER_PASSWORD` and `DEMO_VIEWER_PASSWORD` before seeding — see
 | Customers | 6 fictional Uruguayan customers with valid RUTs (S.R.L., S.A., an individual, …) |
 | Products | 5, with IVA rates 22% / 10% / exempt |
 | Quotes | 3: a draft, a sent one, and an **accepted** one ready to convert live |
-| Invoices | 10 spread over ~6 months: 5 paid, 2 overdue, 3 recent pending (one of them in USD, one being **`INV-000008`**, a mixed-IVA invoice: 22% + 10% + exempt, subtotal 25,500, tax 4,100, total 29,600) |
-| Credit note | 1 issued against `INV-000008` (5,000 + 1,100 tax = 6,100) |
+| Invoices | 10 spread over ~6 months: 5 paid in full, 2 unpaid and overdue, 3 recent (one of them in USD, one being **`INV-000008`**, a mixed-IVA invoice: 22% + 10% + exempt, subtotal 25,500, tax 4,100, total 29,600) |
+| Credit notes | 2 issued: against `INV-000008` (5,000 + 1,100 tax = 6,100) and against `INV-000005` (2,000 + 440 tax = 2,440, issued *after* that invoice was paid in full) |
 | Debit note | 1 issued against `INV-000008` (800 + 176 tax = 976) |
 | Draft credit note | 1 against `INV-000006` (inert until issued) |
+| Payments | 7 ledger payments, all with real dates: one bank transfer of 10,000 on `INV-000008`; two payments on `INV-000004` (7,320 by bank transfer, then 7,320 in cash); one payment each on `INV-000001`, `-02`, `-03` and `-05` (recorded by the one-step "mark paid") |
+
+The payment states you can show, with the real figures:
+
+| Invoice | Original | Adjusted | Paid | Balance due | Badge |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `INV-000008` | 29,600 | **24,476** | **10,000** | **14,476** | Partially paid |
+| `INV-000004` | 14,640 | 14,640 | 14,640 (two payments) | 0 | Paid |
+| `INV-000005` | 15,860 | 13,420 | 15,860 | **-2,440** (shown as "Overpaid by 2,440") | Overpaid |
+| `INV-000006` | 14,080 | 14,080 | 0 | 14,080 | Overdue |
+| `INV-000007` | 6,100 | 6,100 | 0 | 6,100 | Overdue |
 
 `INV-000008` therefore shows an original total of 29,600 and an **adjusted total
-of 24,476**. The seed marks its own notifications as read so the bell starts at
+of 24,476**, of which 10,000 is paid. `Invoice.total` is never changed by a note
+or a payment. The seed marks its own notifications as read so the bell starts at
 zero, and opts the demo users out of e-mail so no e-mail jobs are queued.
+Dates are relative to the day you seed (for example the 10,000 payment is dated
+six days before), so the *amounts* above are stable and the dates are not.
+On the dashboard, the UYU revenue breakdown reads: total 178,013, adjustments
+-7,564, paid 105,903, outstanding 64,546 (overdue 20,180), overpaid 2,440
+(total + adjustments = paid + outstanding: 178,013 - 7,564 = 170,449).
 
 Re-running the seed does not duplicate documents (it only seeds documents into an
 organization that has none). To start over, point `DATABASE_URL` at a fresh
@@ -104,10 +121,14 @@ owner account (`demo@example.com`) on a freshly seeded database. For a
 [`demo_script.md`](demo_script.md) instead.
 
 Add this beat after **Invoices** if you have time (60–90 s): open `INV-000008`,
-point at the grouped tax summary (22% / 10% / exempt), then the **Credit & debit
-notes** section — original total 29,600, adjusted total 24,476 — and explain that
-the invoice itself is never edited; the adjusted figure is derived from issued
-notes.
+point at the grouped tax summary (22% / 10% / exempt), then the **Payment
+summary** — original total 29,600, credit notes −6,100, debit notes +976,
+adjusted total 24,476, paid 10,000, **balance due 14,476** — and explain that the
+invoice itself is never edited; the adjusted figure is derived from issued notes
+and the balance from the payments ledger. Record the remaining balance and watch
+the badge go from *Partially paid* to *Paid*; void that payment to bring it back.
+`INV-000005` shows the other direction: paid in full, then credited, so it reads
+*Overpaid by 2,440* (the app reports it and issues no refunds).
 
 ### 0:00 – 0:20 · Login
 
@@ -157,10 +178,12 @@ demonstrate it's not a toy feature.
 ### 3:00 – 3:45 · Invoices
 
 Open the resulting invoice. Download the PDF (or just show the button —
-don't wait on a slow render live). Mark it paid; point out the payment
-status badge updates immediately, and mention that "overdue" is computed
-at read time from the due date, never a stored value that could drift
-out of sync.
+don't wait on a slow render live). Click **Record payment** (the dialog
+starts with the full remaining balance, and **Pay remaining balance**
+restores it); point out the badge and the balance due update immediately,
+and mention that "overdue" is computed at read time from the due date and
+the balance from the payments ledger, never a stored value that could
+drift out of sync.
 
 ### 3:45 – 4:15 · Notifications & Audit
 

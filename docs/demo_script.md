@@ -35,7 +35,7 @@ If you'd rather not create an invoice live, use the seeded mixed-IVA invoice
 | 5–20 s | **New invoice** | Pick customer *Hotel Rambla Sur S.A.*. Add three lines: *Consultoría fiscal* 1 × 15,000 at **22%**; *Almuerzo ejecutivo* 1 × 8,000 at **10%**; *Material impreso* 1 × 2,500 **exempt (0%)**. Click **Create invoice**. | A grouped tax summary: base/tax per rate. **Subtotal 25,500 · tax 4,100 · total 29,600.** |
 | 20–27 s | Invoice detail | Click **Download PDF**; open it briefly. | The PDF shows the same per-rate breakdown. |
 | 27–42 s | Invoice detail | Click **Create credit note**. Credit **5,000** against *Consultoría fiscal* (the 22% line; tax is inherited from the source line). Tick **Issue immediately** → **Create note**. | Credit note issued: **5,000 + 1,100 tax = 6,100**. |
-| 42–52 s | Invoice detail | Return to the invoice. | **Original total 29,600** is unchanged; **Adjusted total 23,500**. Original vs adjusted is the point of the shot — hold on it. |
+| 42–52 s | Invoice detail | Return to the invoice. | **Original total 29,600** is unchanged; **Adjusted total 23,500**, and the **Balance due** follows it. Original vs adjusted is the point of the shot — hold on it. |
 | 52–60 s | Top bar | Click the notification bell. | The unread *credit note issued* notification. End on it. |
 
 Numbers: 15,000 × 22% = 3,300; 8,000 × 10% = 800; exempt = 0 → tax 4,100. Credit
@@ -63,6 +63,15 @@ Numbers: 15,000 × 22% = 3,300; 8,000 × 10% = 800; exempt = 0 → tax 4,100. Cr
 adjusted total is 29,600 − 6,100 + 976 = **24,476**. Open it to show original vs
 adjusted without creating anything, then create one more credit note live for the
 notification shot (the adjusted total will move accordingly).
+
+It is also **partly paid**: one bank transfer of **10,000**, so the invoice page
+shows *Paid 10,000* and *Balance due **14,476*** (24,476 − 10,000), with a
+*Partially paid* badge. The original total stays 29,600. If you'd like a payment
+beat in the clip, click **Record payment**, use **Pay remaining balance**, and
+the badge turns to *Paid*; **Void payment** (with a reason) restores the balance.
+
+`INV-000005` is the opposite case: paid in full (15,860), then a credit note of
+2,440 was issued, so it reads **Overpaid by 2,440**.
 
 `INV-000006` also carries a **draft** credit note (1,650) — a draft is
 economically inert until issued, which is a good thing to point out.

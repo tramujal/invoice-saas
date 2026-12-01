@@ -11,7 +11,10 @@ Creates, in one organization on the Pro plan:
 * ten invoices spread over ~6 months -- paid, pending and overdue, including a
   mixed-IVA invoice (22% / 10% / exempt) and one USD invoice
 * an issued credit note, an issued debit note and a draft credit note against
-  those invoices
+  those invoices, and a second issued credit note that lands AFTER its
+  invoice was paid in full (so that invoice is overpaid)
+* the payments ledger (Phase 34): partial and split payments with real dates,
+  alongside invoices marked paid in one step
 
 Everything goes through the same service layer the API uses (numbering,
 totals, per-line tax, customer snapshots, the credit-ceiling check, event
@@ -62,6 +65,7 @@ from app.models import (
     init_db,
 )
 from app.org_time import get_organization_today
+from app.payment_method import PaymentMethod
 from app.payment_status import PaymentStatus
 from app.product_type import ProductType
 from app.quote_status import QuoteStatus
@@ -75,6 +79,7 @@ from app.security import hash_password
 from app.services.adjustment_notes import create_adjustment_note
 from app.services.customers import create_customer_record
 from app.services.invoices import create_invoice_record, update_invoice_payment_status_record
+from app.services.payments import record_payment
 from app.services.products import create_product_record
 from app.services.quotes import create_quote_record, mark_quote_accepted_record
 from app.uruguay_rut import compute_rut_check_digit
@@ -298,8 +303,10 @@ def _seed_documents(session: Session, org: Organization, owner: User) -> dict[st
         )
 
     # (key, customer, days_ago, due_in_days_from_created, status, currency, lines)
-    # status: "paid" | "pending". A pending invoice whose due date has passed
-    # is shown as overdue by the app -- status is derived at read time.
+    # status: "paid" | "split" | "pending". "paid" is the one-step mark-paid
+    # (one ledger payment); "split" is paid in full through two dated manual
+    # payments (a deposit and the balance). A pending invoice whose due date
+    # has passed is shown as overdue by the app -- status is derived at read time.
     plan = [
         ("inv1", "teros", 165, 15, "paid", CurrencyCode.UYU, [
             line("Mantenimiento web mensual", "1", "6500.00", IVA_BASIC),
@@ -313,7 +320,7 @@ def _seed_documents(session: Session, org: Organization, owner: User) -> dict[st
             line("Diseño de catálogo", "1", "18000.00", IVA_BASIC),
             line("Libro técnico", "1", "2400.00", IVA_EXEMPT),
         ]),
-        ("inv4", "pocitos", 84, 30, "paid", CurrencyCode.UYU, [
+        ("inv4", "pocitos", 84, 30, "split", CurrencyCode.UYU, [
             line("Consultoría de sistemas", "10", "1200.00", IVA_BASIC),
         ]),
         ("inv5", "arapey", 58, 30, "paid", CurrencyCode.UYU, [
@@ -362,6 +369,24 @@ def _seed_documents(session: Session, org: Organization, owner: User) -> dict[st
             for payment in session.query(Payment).filter_by(invoice_id=invoice.id):
                 payment.paid_on = invoice.paid_at.date()
             session.commit()
+        elif status == "split":
+            # Phase 34 -- paid in two real payments: a deposit just after the
+            # invoice went out, and the balance a few days before it fell due.
+            # paid_at follows the last payment's date, so nothing to back-date.
+            deposit = (invoice.total / 2).quantize(Decimal("1"))
+            record_payment(
+                session, org.id, invoice.id,
+                amount=deposit, paid_on=created.date() + timedelta(days=2),
+                method=PaymentMethod.bank_transfer, reference="TRF-20310",
+                notes="Anticipo del 50%", actor=owner,
+            )
+            record_payment(
+                session, org.id, invoice.id,
+                amount=invoice.total - deposit,
+                paid_on=created.date() + timedelta(days=due_days - 3),
+                method=PaymentMethod.cash, reference="REC-0457",
+                notes="Saldo, pagado en el local", actor=owner,
+            )
         invoices[key] = invoice
 
     # --- quotes: one draft, one sent, one accepted (ready to convert live) ---
@@ -424,6 +449,38 @@ def _seed_documents(session: Session, org: Organization, owner: User) -> dict[st
         current_user=owner,
         issue_immediately=True,
     )
+    # Phase 34 -- the hero invoice has been PARTLY paid: one bank transfer, dated
+    # a few days ago. Original 29,600 - credits 6,100 + debit 976 = adjusted
+    # 24,476, so 10,000 paid leaves 14,476 due. Invoice.total stays 29,600.
+    record_payment(
+        session, org.id, hero.id,
+        amount=Decimal("10000.00"), paid_on=today - timedelta(days=6),
+        method=PaymentMethod.bank_transfer, reference="TRF-20481",
+        notes="Anticipo acordado", actor=owner,
+    )
+
+    # Phase 34 -- an OVERPAID invoice: inv5 was paid in full, and a credit note
+    # is issued afterwards. Adjusted 15,860 - 2,440 = 13,420 against 15,860
+    # paid, so the customer is owed 2,440 back. The app does not issue
+    # refunds; it reports the position as "Overpaid".
+    paid_early = invoices["inv5"]
+    create_adjustment_note(
+        session, org.id,
+        note_type=AdjustmentNoteType.credit,
+        source_invoice_id=paid_early.id,
+        line_items=[
+            AdjustmentNoteLineItemCreate(
+                description=paid_early.line_items[0].description,
+                quantity=Decimal("1"),
+                unit_price=Decimal("2000.00"),
+                source_invoice_line_item_id=paid_early.line_items[0].id,
+            )
+        ],
+        reason="Bonificación por interrupción del servicio, posterior al pago",
+        current_user=owner,
+        issue_immediately=True,
+    )
+
     # A draft credit note is economically inert until issued -- handy to show.
     overdue = invoices["inv6"]
     create_adjustment_note(
@@ -458,7 +515,7 @@ def _seed_documents(session: Session, org: Organization, owner: User) -> dict[st
         "products": len(catalog),
         "quotes": len(quote_plan),
         "invoices": len(plan),
-        "credit_notes": 2,
+        "credit_notes": 3,
         "debit_notes": 1,
     }
 
