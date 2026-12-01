@@ -395,6 +395,11 @@ describe("record payment", () => {
     currentServer = server();
   });
 
+  it("puts the cursor in the amount field as soon as the dialog opens", async () => {
+    const { dialog } = await openDialog();
+    expect(within(dialog).getByLabelText(/Amount/)).toHaveFocus();
+  });
+
   it("prefills the remaining balance and records it in full", async () => {
     currentServer = server({
       ledger: { payments: [payment()], money: money({ amount_paid: "400.00", balance_due: "600.00", recorded_payment_count: 1 }) },
@@ -583,6 +588,16 @@ describe("void payment", () => {
       },
     });
   }
+
+  it("puts the cursor in the reason field as soon as the dialog opens", async () => {
+    const user = userEvent.setup();
+    wire(withPayments());
+    await openPage();
+    const panel = await screen.findByRole("region", { name: "Payments" });
+    await user.click(within(panel).getByRole("button", { name: /Void payment .*400/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Void payment" });
+    expect(within(dialog).getByLabelText("Reason")).toHaveFocus();
+  });
 
   it("requires a reason, voids the payment, and restores the balance", async () => {
     const user = userEvent.setup();

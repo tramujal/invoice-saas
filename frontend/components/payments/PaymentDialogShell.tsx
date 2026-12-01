@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 /** The modal frame shared by the record-payment and void-payment dialogs
@@ -21,10 +21,7 @@ export function PaymentDialogShell({
   busy?: boolean;
   children: ReactNode;
 }) {
-  const [mounted, setMounted] = useState(false);
   const titleId = useId();
-
-  useEffect(() => setMounted(true), []);
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -37,7 +34,11 @@ export function PaymentDialogShell({
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [busy, onClose]);
 
-  if (!mounted) return null;
+  // Rendered only after a click, never during server rendering, so the portal
+  // can mount immediately. Mounting on the first render (rather than after a
+  // "mounted" effect) matters: the dialogs focus their first field in their own
+  // mount effect, which needs the field to exist by then.
+  if (typeof document === "undefined") return null;
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex animate-backdrop-in items-start justify-center overflow-y-auto bg-slate-900/40 p-4 sm:items-center">

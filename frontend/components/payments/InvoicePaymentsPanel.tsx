@@ -49,7 +49,7 @@ export function InvoicePaymentsPanel({
           <p className="mt-1 text-xs text-slate-500">{t("payments.subtitle")}</p>
         </div>
         {canRecord ? (
-          <Button size="sm" onClick={onRecord} className="self-start">
+          <Button size="sm" onClick={onRecord} className="self-start whitespace-nowrap">
             {t("payments.record")}
           </Button>
         ) : null}

@@ -72,7 +72,7 @@ export function InvoiceMoneySummary({
         </div>
         <div className="flex justify-between gap-4 border-t border-slate-200 pt-2 text-base">
           <dt className="font-semibold text-slate-800">
-            {overpaid ? t("payments.state.overpaid") : t("payments.summary.balanceDue")}
+            {overpaid ? t("payments.summary.balance") : t("payments.summary.balanceDue")}
           </dt>
           <dd
             data-testid="balance-due"

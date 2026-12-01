@@ -34,7 +34,7 @@ export function PaymentStateBadge({
       balanceDue: balanceDue ?? "0",
     });
   return (
-    <Badge className={PAYMENT_DISPLAY_BADGE_CLASS[resolved]}>
+    <Badge className={`whitespace-nowrap ${PAYMENT_DISPLAY_BADGE_CLASS[resolved]}`}>
       <span data-payment-state={resolved}>{getPaymentDisplayLabel(t, resolved)}</span>
     </Badge>
   );

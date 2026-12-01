@@ -758,7 +758,7 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     "auditLog.actionSettingsUpdated": "Platform settings updated",
 
     "invoices.title": "Invoices",
-    "invoices.subtitle": "Newest first. Update payment status inline.",
+    "invoices.subtitle": "Newest first. Open an invoice to record or void payments.",
     "invoices.newInvoice": "New invoice",
     "invoices.searchPlaceholder": "Search by invoice number or customer name…",
     "invoices.searchAriaLabel": "Search invoices",
@@ -1939,6 +1939,7 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     "payments.summary.adjusted": "Adjusted total",
     "payments.summary.paid": "Paid",
     "payments.summary.balanceDue": "Balance due",
+    "payments.summary.balance": "Balance",
     "payments.summary.overpaidBy": "Overpaid by {amount}",
     "payments.summary.overpaidHint": "The payments recorded exceed what is now owed. This app does not issue refunds, so settle the difference outside it.",
     "payments.summary.settledHint": "Nothing is owed: credit notes cover the whole invoice.",
@@ -3122,7 +3123,7 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     "auditLog.actionSettingsUpdated": "Configuración de la plataforma actualizada",
 
     "invoices.title": "Facturas",
-    "invoices.subtitle": "Más recientes primero. Actualiza el estado de pago en línea.",
+    "invoices.subtitle": "Más recientes primero. Abrí una factura para registrar o anular pagos.",
     "invoices.newInvoice": "Nueva factura",
     "invoices.searchPlaceholder": "Buscar por número de factura o nombre de cliente…",
     "invoices.searchAriaLabel": "Buscar facturas",
@@ -4307,6 +4308,7 @@ export const TRANSLATIONS: Record<SupportedLanguage, Record<string, string>> = {
     "payments.summary.adjusted": "Total ajustado",
     "payments.summary.paid": "Pagado",
     "payments.summary.balanceDue": "Saldo pendiente",
+    "payments.summary.balance": "Saldo",
     "payments.summary.overpaidBy": "Pagado de más por {amount}",
     "payments.summary.overpaidHint": "Los pagos registrados superan lo que se debe ahora. Esta app no emite reembolsos: resolvé la diferencia por fuera.",
     "payments.summary.settledHint": "No hay saldo: las notas de crédito cubren toda la factura.",
