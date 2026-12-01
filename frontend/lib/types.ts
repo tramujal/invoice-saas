@@ -28,9 +28,19 @@ export type InvoiceSummary = {
   created_at: string;
 };
 
+/** One row of the internal invoice list: the summary plus the invoice's money
+ * position from the payments ledger. `total` stays the immutable original;
+ * `balance_due` is signed (negative when overpaid). */
+export type InvoiceListItem = InvoiceSummary & {
+  adjusted_total: string;
+  amount_paid: string;
+  balance_due: string;
+  overpaid: boolean;
+};
+
 export type PaginatedInvoices = {
   total: number;
-  items: InvoiceSummary[];
+  items: InvoiceListItem[];
 };
 
 /** Response from POST /organizations/{org}/invoices/{id}/send-email */
@@ -190,6 +200,67 @@ export type InvoiceAdjustmentSummary = {
   currency_code: string;
   issued_credit_note_count: number;
   issued_debit_note_count: number;
+};
+
+export type PaymentMethod = "cash" | "bank_transfer" | "card" | "other";
+export type PaymentRecordStatus = "recorded" | "void";
+export type PaymentSource = "manual" | "status_update" | "legacy_migration";
+
+/** One row of an invoice's payments ledger. Payments are immutable: a mistake
+ * is voided (with a reason) and re-recorded, never edited. */
+export type Payment = {
+  id: string;
+  invoice_id: string;
+  amount: string;
+  currency_code: string;
+  /** Null only for undated payments migrated from before the ledger. */
+  paid_on: string | null;
+  method: PaymentMethod;
+  /** Empty string when none was given. */
+  reference: string;
+  notes: string;
+  status: PaymentRecordStatus;
+  source: PaymentSource;
+  created_by_user_id: string | null;
+  voided_by_user_id: string | null;
+  /** Who recorded / voided it, for display. Null for a migrated payment. */
+  created_by_email: string | null;
+  voided_by_email: string | null;
+  created_at: string;
+  voided_at: string | null;
+  /** Empty string unless the payment was voided. */
+  void_reason: string;
+};
+
+/** The invoice's money position. balance_due = adjusted_total - amount_paid
+ * (signed: negative means the customer paid more than is now owed). */
+export type InvoiceMoney = {
+  invoice_id: string;
+  currency_code: string;
+  original_total: string;
+  adjusted_total: string;
+  amount_paid: string;
+  balance_due: string;
+  overpaid: boolean;
+  recorded_payment_count: number;
+};
+
+export type PaymentLedger = {
+  payments: Payment[];
+  money: InvoiceMoney;
+};
+
+export type PaymentActionResponse = {
+  payment: Payment;
+  money: InvoiceMoney;
+};
+
+export type RecordPaymentInput = {
+  amount: string;
+  paid_on: string;
+  method: PaymentMethod;
+  reference?: string | null;
+  notes?: string | null;
 };
 
 export type CreditableLine = {
@@ -499,6 +570,10 @@ export type AnalyticsRevenueBreakdown = {
   paid: string;
   outstanding: string;
   overdue: string;
+  /** Net of issued credit/debit notes: total + adjustments = paid + outstanding. */
+  adjustments: string;
+  /** Money collected beyond what is now owed (credit note after payment). */
+  overpaid: string;
 };
 
 export type AnalyticsCustomerRetention = {

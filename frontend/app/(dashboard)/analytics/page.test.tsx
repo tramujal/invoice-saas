@@ -30,7 +30,7 @@ function makeSnapshot(overrides: Partial<KpiSnapshot> = {}): KpiSnapshot {
     invoice_counts: { total: 3, pending: 2, paid: 0, overdue: 1 },
     revenue_by_currency: { USD: "200.00" },
     revenue_breakdown: [
-      { currency_code: "USD", total: "200.00", paid: "0.00", outstanding: "200.00", overdue: "100.00" },
+      { currency_code: "USD", total: "200.00", paid: "0.00", outstanding: "200.00", overdue: "100.00", adjustments: "0.00", overpaid: "0.00" },
     ],
     average_invoice_value: { USD: "100.00" },
     customer_growth: 2,
@@ -183,8 +183,8 @@ describe("AnalyticsPage", () => {
       makeSnapshot({
         revenue_by_currency: { USD: "222.00", EUR: "111.00" },
         revenue_breakdown: [
-          { currency_code: "USD", total: "222.00", paid: "22.00", outstanding: "200.00", overdue: "0.00" },
-          { currency_code: "EUR", total: "111.00", paid: "11.00", outstanding: "100.00", overdue: "0.00" },
+          { currency_code: "USD", total: "222.00", paid: "22.00", outstanding: "200.00", overdue: "0.00", adjustments: "0.00", overpaid: "0.00" },
+          { currency_code: "EUR", total: "111.00", paid: "11.00", outstanding: "100.00", overdue: "0.00", adjustments: "0.00", overpaid: "0.00" },
         ],
         average_invoice_value: { USD: "74.00", EUR: "55.50" },
       }),
