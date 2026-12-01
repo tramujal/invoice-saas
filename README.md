@@ -54,9 +54,9 @@ plainly:
 - **Teams and permissions** — four roles, 23 fine-grained permissions, invitations.
 - **Integrations** — scoped API keys, a versioned public REST API
   (`/api/v1/…`), HMAC-signed outbound webhooks with retries.
-- **Analytics** — deterministic revenue/receivables dashboards and forecasting
-  (no AI in the numbers); an optional AI advisor that interprets those numbers
-  and never computes its own.
+- **Analytics** — deterministic revenue dashboards and forecasting (no AI in the
+  numbers); receivables aging by customer (CSV) and customer statements (PDF), see
+  [`docs/receivables_reports.md`](docs/receivables_reports.md); an optional AI advisor.
 - **Platform** — notifications, a tenant audit timeline, plans/limits, an
   operator console, English/Spanish UI, UYU/USD/EUR, mobile-friendly layouts.
 
@@ -189,8 +189,8 @@ npx tsc --noEmit && npm run build    # typecheck + production build
 cd whatsapp-bridge && npm test       # experimental bridge (not part of CI)
 ```
 
-At the time of writing (2026-12-01): backend 1,543 passed with PostgreSQL attached
-(6 PostgreSQL-only tests skip on SQLite), frontend 488, bridge 23. These numbers drift; CI is the source of truth.
+At the time of writing (2026-12-01): backend 1,648 passed with PostgreSQL attached
+(6 PostgreSQL-only tests skip on SQLite), frontend 532, bridge 23. These numbers drift; CI is the source of truth.
 CI ([`ci.yml`](.github/workflows/ci.yml)) runs four jobs: the backend on SQLite,
 a clean-install boot check (`requirements.txt` alone), a PostgreSQL job for the
 concurrency tests (it fails if any is skipped), and the frontend. No bridge tests
@@ -202,7 +202,7 @@ locally but have not yet run on GitHub Actions.
 | Area | State |
 | --- | --- |
 | Invoices, quotes, customers, products, PDFs, e-mail | Done |
-| Per-line IVA, RUT validation, credit/debit notes, payments ledger (Phases 28–29, 34) | Done — notes **not** DGI-issued; ledger is bookkeeping only (no refunds, no processor) |
+| Per-line IVA, RUT validation, credit/debit notes, payments ledger, receivables reports (Phases 28–29, 34–35) | Done — notes **not** DGI-issued; ledger is bookkeeping only (no refunds, no processor) |
 | Teams/RBAC, API keys, webhooks, jobs, audit, notifications, platform console | Done |
 | Billing (Stripe), AI assistant, forecasting, AI advisor, Google sign-in | Done, optional, off by default |
 | WhatsApp assistant | **Experimental**, unofficial, disabled by default |
@@ -220,7 +220,7 @@ All documents are indexed with one-line descriptions in
 [`docs/README.md`](docs/README.md). Good starting points:
 [architecture](docs/architecture.md) · [engineering notes](docs/portfolio.md) ·
 [taxes and RUT](docs/taxes_and_rut.md) · [credit/debit notes](docs/credit_debit_notes.md) ·
-[payments ledger](docs/payments.md) · [CFE provider research](docs/cfe_provider_research.md) ·
+[payments ledger](docs/payments.md) · [receivables reports](docs/receivables_reports.md) · [CFE provider research](docs/cfe_provider_research.md) ·
 [security strategy](docs/portfolio.md#security-strategy) ·
 [deploying a demo](docs/deploy_demo.md).
 

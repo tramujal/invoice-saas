@@ -25,6 +25,18 @@ by this document** — it's a checklist for capturing them.
 > A short GIF is also worth recording: open `INV-000008`, record the remaining
 > balance (badge goes to *Paid*), then void it (the balance returns). Script in
 > [`demo_script.md`](demo_script.md).
+>
+> **Phase 35 (receivables reports).** The demo data changed (14 invoices, 8 payments), so
+> `invoices-list.png` and the dashboard shots are stale for a second reason. New, on a fresh seed:
+>
+> | File | Page | Purpose |
+> | --- | --- | --- |
+> | `receivables-aging.png` | `/analytics/receivables`, UYU, 1440×900 | The spread across every bucket, the "No due date" column, the separate Credits / overpaid column, and the total row (120,926). The key image for this phase. |
+> | `customer-statement.png` | `/customers/{Ferretería Del Plata}/statement` | Opening balance 43,150, the dated lines with a running balance, closing balance 48,680, the aging strip. |
+> | `statement-pdf.png` | the downloaded PDF, page 1 (English or Spanish) | STATEMENT OF ACCOUNT / ESTADO DE CUENTA with the management-document line. Capture it from a PDF viewer; the in-app browser cannot show PDFs. |
+> | `receivables-aging-mobile.png` | same page at 390×844 | The table scrolling inside its wrapper with the customer column fixed. |
+>
+> Also worth a short clip: aging → click a customer → statement → Download PDF, in Spanish.
 
 Capture at the specified viewport using the browser's own device
 emulation (or a real device for the mobile shots — emulation is fine for

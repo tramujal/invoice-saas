@@ -24,6 +24,7 @@ the top pointing to what has changed since, instead of being silently rewritten.
 | --- | --- |
 | [`taxes_and_rut.md`](taxes_and_rut.md) | Phase 28: per-line tax rates, grouped rounding rule, mixed-IVA presentation, migration/backfill, Uruguayan RUT validation. |
 | [`payments.md`](payments.md) | Phase 34: the payments ledger. Model, formulas, status derivation, mark paid/unpaid compatibility, legacy backfill, API, events, concurrency guarantee and what its tests prove, then the interface (invoice detail, list, statuses, responsive behaviour, live verification). Begins with the "not a payment processor" warning. |
+| [`receivables_reports.md`](receivables_reports.md) | Phase 35: receivables aging by customer (with CSV) and the customer statement of account (screen and PDF). Bucket rules, how overpaid and no-due-date invoices are shown, "as of" semantics and their limitation, the undated-payment rule, the reconciliation invariant, CSV formula-injection protection, access and plan gating, query-count evidence, and what was not verified. Begins with the "management reports, not tax documents" warning. |
 | [`credit_debit_notes.md`](credit_debit_notes.md) | Phases 29: credit and debit notes — domain model, over-credit ceiling and concurrency, lifecycle, analytics semantics, frontend, PDFs, email. Begins with the "not a CFE" warning. |
 | [`customer_duplicate_detection.md`](customer_duplicate_detection.md) | Tiered duplicate detection for customers (create, edit, import). |
 
