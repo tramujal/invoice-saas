@@ -896,6 +896,38 @@ class PaginatedInvoicesResponse(BaseModel):
     items: list[InvoiceSummaryResponse]
 
 
+class InvoiceListItemResponse(InvoiceSummaryResponse):
+    """One row of the INTERNAL invoice list: the shared summary plus the
+    invoice's money position from the payments ledger (Phase 34, pass 2).
+
+    A subclass used ONLY by the internal list route, on purpose.
+    InvoiceSummaryResponse and PaginatedInvoicesResponse are shared with the
+    public /api/v1, whose contract is deliberately unchanged: nothing in a
+    v1 invoice became wrong, so nothing was added to it (a test pins that).
+    The list UI needs the amount still owed per row, and one request per row
+    would be an N+1, so the numbers ride along here, computed for the page's
+    invoices in one batch by app.services.payments.
+
+        adjusted_total = original total + issued debit notes - issued credit notes
+        balance_due    = adjusted_total - amount_paid        (signed)
+
+    `balance_due` is negative when the customer has paid more than is now
+    owed; `overpaid` says so explicitly."""
+
+    adjusted_total: Decimal
+    amount_paid: Decimal
+    balance_due: Decimal
+    overpaid: bool
+
+
+class PaginatedInvoiceListResponse(BaseModel):
+    """The internal list's page: like PaginatedInvoicesResponse, with the
+    money position on every row."""
+
+    total: int
+    items: list[InvoiceListItemResponse]
+
+
 def _format_quote_number(value: int | str) -> str:
     if isinstance(value, str):
         return value

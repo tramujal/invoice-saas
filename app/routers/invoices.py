@@ -15,7 +15,7 @@ from app.models import Customer, Invoice, Organization, User
 from app.org_time import get_organization_today
 from app.payment_status import PaymentStatus
 from app.routers.invoice_payments import raise_payment_http_error
-from app.services.payments import PaymentError, error_language_for
+from app.services.payments import PaymentError, error_language_for, get_money_by_invoice
 from app.permissions import Permission
 from app.rate_limit import (
     SEND_INVOICE_EMAIL_RULES,
@@ -31,7 +31,8 @@ from app.schemas import (
     InvoiceResponse,
     InvoiceSortField,
     InvoiceSummaryResponse,
-    PaginatedInvoicesResponse,
+    InvoiceListItemResponse,
+    PaginatedInvoiceListResponse,
     SendInvoiceEmailResponse,
     SendInvoiceReminderResponse,
     SortDirection,
@@ -147,7 +148,7 @@ def _invoice_in_org(
         )
 
 
-@router.get("", response_model=PaginatedInvoicesResponse)
+@router.get("", response_model=PaginatedInvoiceListResponse)
 def list_organization_invoices(
     organization_id: str,
     db: Session = Depends(get_db),
@@ -162,7 +163,7 @@ def list_organization_invoices(
     due_filter: InvoiceDueFilter | None = Query(default=None),
     sort_by: InvoiceSortField = Query(default=InvoiceSortField.created_at),
     sort_dir: SortDirection = Query(default=SortDirection.desc),
-) -> PaginatedInvoicesResponse:
+) -> PaginatedInvoiceListResponse:
     require_permission(current_user, organization_id, Permission.invoice_read, db)
 
     today_local = None
@@ -204,7 +205,22 @@ def list_organization_invoices(
         .offset(offset)
     ).all()
 
-    return PaginatedInvoicesResponse(total=total, items=list(rows))
+    # Phase 34 (pass 2) -- what each row still owes, from the payments ledger:
+    # one batch for just this page's invoices (at most 100), never per row.
+    money = get_money_by_invoice(db, organization_id, [row.id for row in rows])
+    items = []
+    for row in rows:
+        position = money[row.id]
+        items.append(
+            InvoiceListItemResponse(
+                **InvoiceSummaryResponse.model_validate(row).model_dump(),
+                adjusted_total=position.adjusted_total,
+                amount_paid=position.amount_paid,
+                balance_due=position.balance_due,
+                overpaid=position.is_overpaid,
+            )
+        )
+    return PaginatedInvoiceListResponse(total=total, items=items)
 
 
 @router.get("/{invoice_id}", response_model=InvoiceResponse)

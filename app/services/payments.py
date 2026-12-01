@@ -317,7 +317,7 @@ def get_money_by_invoice(
     for invoice_id, currency_code, total in rows:
         original = _q(Decimal(total))
         adjusted = _q(original + adjustments.get(invoice_id, ZERO))
-        amount_paid = paid.get(invoice_id, ZERO)
+        amount_paid = _q(paid.get(invoice_id, ZERO))
         result[invoice_id] = InvoiceMoney(
             invoice_id=invoice_id,
             currency_code=currency_code,
