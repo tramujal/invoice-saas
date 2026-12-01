@@ -1,9 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 
-import { PaymentStatusSelect } from "@/components/invoices/PaymentStatusSelect";
+import { AmountDueLine } from "@/components/payments/AmountDueLine";
+import { PaymentStateBadge } from "@/components/payments/PaymentStateBadge";
+import { RecordPaymentDialog } from "@/components/payments/RecordPaymentDialog";
 import { ButtonLink } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { type ActiveFilterChip, FilterToolbar } from "@/components/ui/FilterToolbar";
@@ -29,6 +32,7 @@ import { useTranslation } from "@/lib/i18n/useTranslation";
 import { formatDueDateRelative } from "@/lib/invoice-due-date";
 import { formatCurrency } from "@/lib/money";
 import { hasPermission } from "@/lib/permissions";
+import { toCents } from "@/lib/payment-state";
 import {
   PAYMENT_STATUSES,
   getPaymentStatusLabel,
@@ -37,7 +41,7 @@ import {
 } from "@/lib/payment-status";
 import { normalizePhoneForWhatsapp } from "@/lib/phone";
 import type {
-  InvoiceSummary,
+  InvoiceListItem,
   PaginatedInvoices,
   SendInvoiceEmailResponse,
   SendInvoiceReminderResponse,
@@ -110,6 +114,12 @@ function InvoicesContent() {
     { permissions: getOrganizationPermissions() },
     "invoice.send"
   );
+  // Recording a payment edits the invoice's money position.
+  const canRecordPayments = hasPermission(
+    { permissions: getOrganizationPermissions() },
+    "invoice.edit"
+  );
+  const [recordTarget, setRecordTarget] = useState<InvoiceListItem | null>(null);
   const [data, setData] = useState<PaginatedInvoices | null>(null);
   const [offset, setOffset] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -307,30 +317,6 @@ function InvoicesContent() {
     setOffset(0);
   }
 
-  function updateInvoiceStatus(invoiceId: string, payment_status: PaymentStatus) {
-    setData((prev) => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        items: prev.items.map((row) =>
-          row.id === invoiceId
-            ? {
-                ...row,
-                payment_status,
-                // Optimistic-only: paid always wins immediately; the real,
-                // authoritative value comes back on next load() (e.g. after
-                // reverting to pending, whether that's still "pending" or
-                // has since become "overdue" depends on due_date, which
-                // this optimistic update can't recompute client-side).
-                effective_payment_status:
-                  payment_status === "paid" ? "paid" : row.effective_payment_status,
-              }
-            : row
-        ),
-      };
-    });
-  }
-
   async function downloadInvoicePdf(invoiceId: string, invoiceNumber: string) {
     if (downloadingId) return;
     setDownloadingId(invoiceId);
@@ -378,7 +364,7 @@ function InvoicesContent() {
   // Opens the user's own WhatsApp (Web or app) with a prefilled message --
   // never sends anything itself. No loading/error state: this is a
   // synchronous local redirect, not a network call.
-  function openInvoiceWhatsapp(row: InvoiceSummary) {
+  function openInvoiceWhatsapp(row: InvoiceListItem) {
     const normalizedPhone = normalizePhoneForWhatsapp(row.customer_phone);
     if (!normalizedPhone) return;
     const message = buildInvoiceWhatsappMessage({
@@ -391,7 +377,7 @@ function InvoicesContent() {
     window.open(buildWhatsappUrl(normalizedPhone, message), "_blank", "noopener,noreferrer");
   }
 
-  async function sendReminder(row: InvoiceSummary) {
+  async function sendReminder(row: InvoiceListItem) {
     if (remindingId) return;
     const customer = row.customer_name ?? t("invoiceForm.noCustomerOption");
     const confirmed = window.confirm(
@@ -645,7 +631,12 @@ function InvoicesContent() {
                   return (
                     <tr key={row.id} className="group transition-colors hover:bg-slate-50/80">
                       <td className="px-4 py-2.5 font-mono text-xs text-slate-900 sm:px-6">
-                        {row.invoice_number}
+                        <Link
+                          href={`/invoices/${row.id}`}
+                          className="underline-offset-2 hover:underline focus-visible:underline"
+                        >
+                          {row.invoice_number}
+                        </Link>
                       </td>
                       <td
                         className="hidden max-w-[180px] truncate px-4 py-2.5 text-slate-600 sm:table-cell sm:px-6"
@@ -656,13 +647,10 @@ function InvoicesContent() {
                         )}
                       </td>
                       <td className="px-4 py-2.5 sm:px-6">
-                        <PaymentStatusSelect
-                          invoiceId={row.id}
-                          value={status}
-                          effectiveValue={effectiveStatus}
-                          onUpdated={(next) =>
-                            updateInvoiceStatus(row.id, next)
-                          }
+                        <PaymentStateBadge
+                          effectivePaymentStatus={effectiveStatus}
+                          amountPaid={row.amount_paid}
+                          balanceDue={row.balance_due}
                         />
                       </td>
                       <td className="px-4 py-2.5 text-slate-800 sm:px-6">
@@ -673,6 +661,13 @@ function InvoicesContent() {
                       </td>
                       <td className="px-4 py-2.5 font-medium text-slate-900 sm:px-6">
                         {formatCurrency(row.total, row.currency_code)}
+                        <AmountDueLine
+                          total={row.total}
+                          adjustedTotal={row.adjusted_total}
+                          amountPaid={row.amount_paid}
+                          balanceDue={row.balance_due}
+                          currencyCode={row.currency_code}
+                        />
                       </td>
                       <td className="hidden px-4 py-2.5 text-slate-600 lg:table-cell lg:px-6">
                         {new Date(row.created_at).toLocaleString()}
@@ -682,6 +677,14 @@ function InvoicesContent() {
                       </td>
                       <td className={STICKY_ACTIONS_TD_CLASS}>
                         <RowActionsMenu label={t("common.moreActions")}>
+                          <RowActionsMenu.Item onSelect={() => router.push(`/invoices/${row.id}`)}>
+                            {t("payments.list.viewInvoice")}
+                          </RowActionsMenu.Item>
+                          {canRecordPayments && toCents(row.balance_due) > 0 ? (
+                            <RowActionsMenu.Item onSelect={() => setRecordTarget(row)}>
+                              {t("payments.list.recordPayment")}
+                            </RowActionsMenu.Item>
+                          ) : null}
                           <RowActionsMenu.Item
                             onSelect={() => void downloadInvoicePdf(row.id, row.invoice_number)}
                             disabled={downloadingId === row.id || sendingId === row.id}
@@ -754,6 +757,21 @@ function InvoicesContent() {
           </div>
         ) : null}
       </div>
+
+      {recordTarget ? (
+        <RecordPaymentDialog
+          invoiceId={recordTarget.id}
+          invoiceNumber={recordTarget.invoice_number}
+          currencyCode={recordTarget.currency_code}
+          balanceDue={recordTarget.balance_due}
+          onClose={() => setRecordTarget(null)}
+          onStale={() => void load()}
+          onRecorded={() => {
+            setRecordTarget(null);
+            void load();
+          }}
+        />
+      ) : null}
     </PageContainer>
   );
 }
