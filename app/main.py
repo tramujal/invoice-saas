@@ -40,6 +40,7 @@ from app.routers import (
     public_config,
     quote_public,
     quotes,
+    receivables_reports,
     team,
     webhooks,
     whatsapp,
@@ -273,6 +274,7 @@ app.include_router(webhooks.router)
 app.include_router(audit.router)
 app.include_router(adjustment_notes.router)
 app.include_router(invoice_payments.router)
+app.include_router(receivables_reports.router)
 app.include_router(whatsapp.router)
 app.include_router(whatsapp_bridge.router)
 app.include_router(api_v1_customers.router)

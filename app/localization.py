@@ -57,6 +57,11 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
         "payment_error_already_void": "This payment is already void.",
         "payment_error_payments_exist": "This invoice has payments recorded by hand. Void them individually instead of marking the invoice unpaid.",
         "payment_error_not_found": "Payment not found.",
+        # Phase 35 -- receivables reports: error messages.
+        "report_error_invalid_date": "The report date cannot be in the future.",
+        "report_error_invalid_period": "The statement period is invalid: it must end today or earlier, and not start after it ends.",
+        "report_error_customer_not_found": "Customer not found.",
+        "report_error_currency_required": "This organization has invoices in more than one currency; choose which one to export.",
         "credit_note_title": "CREDIT NOTE",
         "debit_note_title": "DEBIT NOTE",
         "note_no_label": "Note #",
@@ -557,6 +562,11 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
         "payment_error_already_void": "Este pago ya est\u00e1 anulado.",
         "payment_error_payments_exist": "Esta factura tiene pagos registrados a mano. An\u00fadelos individualmente en lugar de marcar la factura como no pagada.",
         "payment_error_not_found": "Pago no encontrado.",
+        # Phase 35 -- reportes de cuentas por cobrar: mensajes de error.
+        "report_error_invalid_date": "La fecha del reporte no puede ser futura.",
+        "report_error_invalid_period": "El per\u00edodo del estado de cuenta no es v\u00e1lido: debe terminar hoy o antes, y no empezar despu\u00e9s de su fin.",
+        "report_error_customer_not_found": "Cliente no encontrado.",
+        "report_error_currency_required": "Esta organizaci\u00f3n tiene facturas en m\u00e1s de una moneda; eleg\u00ed cu\u00e1l exportar.",
         "credit_note_title": "NOTA DE CR\u00c9DITO",
         "debit_note_title": "NOTA DE D\u00c9BITO",
         "note_no_label": "Nota N\u00b0",
